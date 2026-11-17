@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Notice cards",
-    "description": "Adds a `notice` tool that shows a card in the top-left corner of the DSH Web UI. The card names the Session that raised it: click it to open that Session, drag it left to dismiss it, or right-click it to reply. Opening, dismissing and replying are recorded in the originating Session as context, so the model learns what the user did with its notice. Cards stay until resolved and appear on every open page; with no page open, a notice waits for the next one."
+    "description": "Adds a `notice` tool that shows a card inside the conversation window, in its top-left corner. The card names the Session that raised it: click it to open that Session, drag it left to dismiss it, or right-click it to reply. Opening, dismissing and replying are recorded in the originating Session as context, so the model learns what the user did with its notice. Cards stay until resolved and appear on every open page; with no page open, a notice waits for the next one."
   }
 }

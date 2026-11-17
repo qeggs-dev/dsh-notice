@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
 
     const STATE_PATH = '/dsh-notice/state'
     const ACTION_PATH = '/dsh-notice/action'
@@ -604,6 +604,51 @@ window.__ModuleLoader__.load({
      */
     function NoticeLayer({ t, openSession }) {
       const [cards, setCards] = useState([])
+      /**
+       * The Conversation content rectangle. The cards belong inside the chat
+       * column, not at the window's top-left, so the layer is anchored to the
+       * body the Conversation package marks with `data-conversation-content`.
+       * That body persists across Session switches and does not scroll itself
+       * (its child does), so a fixed layer tracks it without following scroll.
+       */
+      const [anchor, setAnchor] = useState(null)
+
+      useLayoutEffect(() => {
+        /** Re-read the largest visible Conversation body and publish its rect. */
+        const measure = () => {
+          const candidates = [...document.querySelectorAll('[data-conversation-content]')]
+            .filter((node) => node instanceof HTMLElement && node.offsetParent !== null)
+          const target = candidates
+            .map((node) => ({ node, rect: node.getBoundingClientRect() }))
+            .filter((entry) => entry.rect.width > 0 && entry.rect.height > 0)
+            .sort((left, right) => right.rect.width * right.rect.height - left.rect.width * left.rect.height)[0]
+          if (target === undefined) {
+            setAnchor((previous) => (previous === null ? previous : null))
+            return
+          }
+          const { left, top, width, height } = target.rect
+          setAnchor((previous) => {
+            if (previous !== null
+              && Math.abs(previous.left - left) < 0.5
+              && Math.abs(previous.top - top) < 0.5
+              && Math.abs(previous.width - width) < 0.5
+              && Math.abs(previous.height - height) < 0.5) return previous
+            return { left, top, width, height }
+          })
+        }
+
+        measure()
+        const frame = window.requestAnimationFrame(measure)
+        // Sidebar collapse, panel toggles, and window moves are not all resize
+        // events of this element, so a cheap periodic rect read keeps up.
+        const timer = window.setInterval(measure, 1000)
+        window.addEventListener('resize', measure)
+        return () => {
+          window.cancelAnimationFrame(frame)
+          window.clearInterval(timer)
+          window.removeEventListener('resize', measure)
+        }
+      }, [])
 
       /** Reconcile the Host's list, keeping per-card UI state for surviving ids. */
       const apply = useCallback((list) => {
@@ -730,6 +775,15 @@ window.__ModuleLoader__.load({
           }))
       }, [post, remove, update])
 
+      const layerStyle = anchor === null
+        ? undefined
+        : {
+            top: Math.round(anchor.top + 12),
+            left: Math.round(anchor.left + 12),
+            width: Math.max(180, Math.min(356, Math.round(anchor.width - 24))),
+            maxHeight: Math.max(140, Math.round(anchor.height - 24)),
+          }
+
       return h(
         React.Fragment,
         null,
@@ -741,6 +795,7 @@ window.__ModuleLoader__.load({
             role: 'region',
             'aria-label': t('region'),
             'aria-live': 'polite',
+            style: layerStyle,
           },
           cards.map((card) => h(NoticeCard, {
             key: card.id,

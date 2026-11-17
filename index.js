@@ -237,6 +237,22 @@ export function apply(ctx) {
   const subscribers = new Set()
   /** Monotonic notice number, used in ids. */
   let sequence = 0
+  /** Last time a page asked for the list; polling is a live page too. */
+  let lastStateAt = 0
+
+  /**
+   * How many pages can currently show a notice.
+   *
+   * The Desktop shell loads the page from `dsh-app://app`, where `EventSource`
+   * cannot stream from the loopback listener, so those pages only appear as
+   * recent polls. An SSE subscriber is exact; a fresh poll is at least one.
+   *
+   * @returns {number} reachable pages.
+   */
+  function pageCount() {
+    const pollingRecently = Date.now() - lastStateAt < 6000
+    return Math.max(subscribers.size, pollingRecently ? 1 : 0)
+  }
 
   /**
    * Tell every open page what the current list is.
@@ -403,6 +419,7 @@ export function apply(ctx) {
         res.end()
         return
       }
+      lastStateAt = Date.now()
       sendJson(res, 200, { notices: listNotices() })
     },
   }), 'notice: state')
@@ -496,7 +513,7 @@ export function apply(ctx) {
 
   ctx.tools.register({
     name: 'notice',
-    description: `Show a notice card in the top-left corner of the DSH Web UI. The card names the Session that raised it (id and title) and stays until the user acts: clicking it jumps to that Session, dragging it left dismisses it, right-clicking opens a reply box. Each reaction is recorded in that same Session as context, so you learn whether the user opened, ignored, or answered the notice.
+    description: `Show a notice card in the top-left corner of the conversation window in the DSH Web UI. The card names the Session that raised it (id and title) and stays until the user acts: clicking it jumps to that Session, dragging it left dismisses it, right-clicking opens a reply box. Each reaction is recorded in that same Session as context, so you learn whether the user opened, ignored, or answered the notice.
 
 The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. Use it to surface something the user should see now — a decision, a finished long task, a warning — without blocking this turn.`,
     parameters: {
@@ -587,12 +604,13 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       }
       broadcast()
 
+      const pages = pageCount()
       return {
         noticeId: record.id,
         sessionId,
         sessionTitle,
-        pages: subscribers.size,
-        delivered: subscribers.size > 0,
+        pages,
+        delivered: pages > 0,
       }
     },
   })

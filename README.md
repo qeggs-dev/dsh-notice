@@ -1,7 +1,8 @@
 # Notice cards
 
 `@local/dsh-notice` adds one agent tool, `notice`, and one Client overlay: a
-stack of cards in the top-left corner of the DSH Web UI.
+stack of cards in the top-left corner of the conversation window (inside the
+chat column, below its header — not at the app window's corner).
 
 ## The tool
 
