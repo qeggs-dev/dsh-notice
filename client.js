@@ -47,6 +47,8 @@ window.__ModuleLoader__.load({
       dismiss: 'Dismiss this notice',
       open: 'Open the session that raised this notice',
       delete: 'Dismiss',
+      timeoutProgress: 'Time left before this notice closes',
+      secondsSuffix: 's',
     }
     const ZH = {
       defaultTitle: '通知',
@@ -61,6 +63,8 @@ window.__ModuleLoader__.load({
       dismiss: '忽略这条通知',
       open: '打开发起这条通知的会话',
       delete: '忽略',
+      timeoutProgress: '距离自动关闭的剩余时间',
+      secondsSuffix: ' 秒',
     }
 
     /**
@@ -141,6 +145,8 @@ window.__ModuleLoader__.load({
         color: typeof value.color === 'string' ? value.color : 'INFO',
         sessionId: typeof value.sessionId === 'string' ? value.sessionId : '',
         sessionTitle: typeof value.sessionTitle === 'string' ? value.sessionTitle : '',
+        timeout: typeof value.timeout === 'number' ? value.timeout : 0,
+        expiresAt: typeof value.expiresAt === 'number' ? value.expiresAt : 0,
       }
     }
 
@@ -189,6 +195,24 @@ body[data-ds-dark-theme] .dsh-notice-card {
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
   outline-offset: 2px;
+}
+.dsh-notice-timer {
+  position: relative;
+  height: 2px;
+  margin-top: 4px;
+  border-radius: 1px;
+  background: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  overflow: hidden;
+}
+.dsh-notice-timer-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  height: 100%;
+  border-radius: 1px;
+  transition: width 250ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-notice-timer-fill { transition: none; }
 }
 .dsh-notice-icon-button {
   flex: none;
@@ -312,6 +336,25 @@ body[data-ds-dark-theme] .dsh-notice-card {
       const accent = accentOf(notice.color)
       const title = notice.title === '' ? t('defaultTitle') : notice.title
       const sessionTitle = notice.sessionTitle === '' ? t('untitled') : notice.sessionTitle
+      const timed = notice.timeout > 0 && notice.expiresAt > 0
+      const totalMs = notice.timeout * 1000
+      const [remainingMs, setRemainingMs] = useState(() => timed
+        ? Math.max(0, Math.min(totalMs, notice.expiresAt - Date.now()))
+        : 0)
+
+      // Recompute the countdown from the Host's deadline so the bar is right even
+      // for a page that joined late; the Host owns the actual close.
+      useEffect(() => {
+        if (!(notice.timeout > 0) || !(notice.expiresAt > 0)) return undefined
+        const total = notice.timeout * 1000
+        const tick = () => setRemainingMs(Math.max(0, Math.min(total, notice.expiresAt - Date.now())))
+        tick()
+        const timer = window.setInterval(tick, 250)
+        return () => window.clearInterval(timer)
+      }, [notice.timeout, notice.expiresAt])
+
+      const secondsLeft = Math.ceil(remainingMs / 1000)
+      const progress = timed && totalMs > 0 ? remainingMs / totalMs : 0
 
       useEffect(() => {
         if (!card.replyOpen) return undefined
@@ -614,7 +657,42 @@ body[data-ds-dark-theme] .dsh-notice-card {
             },
             notice.sessionId,
           ),
-          h('div', { style: { opacity: 0.8 } }, t('hint')),
+          h(
+            'div',
+            { style: { display: 'flex', justifyContent: 'space-between', gap: 6, minWidth: 0 } },
+            h('div', {
+              style: { minWidth: 0, opacity: 0.8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+            }, t('hint')),
+            timed
+              ? h('div', {
+                  style: {
+                    flex: 'none',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: 'var(--dsw-alias-label-primary, #1f1f1f)',
+                  },
+                  title: t('timeoutProgress'),
+                }, `${String(secondsLeft)}${t('secondsSuffix')}`)
+              : null,
+          ),
+          timed
+            ? h(
+                'div',
+                {
+                  className: 'dsh-notice-timer',
+                  role: 'progressbar',
+                  'aria-label': t('timeoutProgress'),
+                  'aria-valuemin': 0,
+                  'aria-valuemax': notice.timeout,
+                  'aria-valuenow': secondsLeft,
+                  'aria-valuetext': `${String(secondsLeft)}${t('secondsSuffix')} / ${String(notice.timeout)}${t('secondsSuffix')}`,
+                },
+                h('div', {
+                  className: 'dsh-notice-timer-fill',
+                  style: { width: `${String(Math.round(progress * 100))}%`, background: accent },
+                }),
+              )
+            : null,
         ),
       )
     }

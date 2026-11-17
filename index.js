@@ -307,6 +307,8 @@ export function apply(ctx) {
       color: notice.color,
       sessionId: notice.sessionId,
       sessionTitle: notice.sessionTitle,
+      timeout: notice.timeout,
+      expiresAt: notice.timeout > 0 ? notice.ts + notice.timeout * 1000 : 0,
     }))
     return rows
   }

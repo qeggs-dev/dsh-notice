@@ -30,6 +30,10 @@ Session that raised it: title and id are snapshotted at creation time.
 | ✕ button / Backspace | Same as a left swipe |
 | `timeout` elapses first | The card closes itself and records `timeout` (the user did not react in time) |
 
+A notice with a `timeout` also draws a countdown at the card's bottom: a
+centred, full-width bar in the notice accent plus a seconds label, both
+shrinking from the moment the card appears.
+
 Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
 originating Session:
 
