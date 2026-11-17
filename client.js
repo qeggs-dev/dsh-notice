@@ -158,10 +158,16 @@ window.__ModuleLoader__.load({
 .dsh-notice-card {
   pointer-events: auto;
   outline: none;
-  transition: box-shadow 140ms ease;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
+  border-left: 3px solid var(--dsh-notice-accent, var(--dsw-alias-state-business-primary));
+  background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff));
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+  backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+  box-shadow: var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16));
+  transition: box-shadow 140ms ease, background 140ms ease;
 }
 .dsh-notice-card:hover {
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.18) !important;
+  background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
 }
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
@@ -403,11 +409,11 @@ window.__ModuleLoader__.load({
         boxSizing: 'border-box',
         padding: '8px 10px 7px',
         borderRadius: 10,
-        border: '1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3))',
-        borderLeft: `3px solid ${accent}`,
-        background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #ffffff))',
         color: 'var(--dsw-alias-label-primary, #1f1f1f)',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16)',
+        // The surface, border and elevation come from the theme (see CSS):
+        // `--dsw-alias-bg-overlay` is an overlay scrim, not a surface, and is a
+        // mid grey in the dark palette. Only the accent is per notice.
+        '--dsh-notice-accent': accent,
         transform: `translateX(${String(offset)}px)`,
         opacity: card.leaving ? 0 : 1,
         transition: dragging ? 'none' : 'transform 160ms ease, opacity 160ms ease',

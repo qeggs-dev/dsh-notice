@@ -42,6 +42,12 @@ it as a follow-up and an unloaded Session is resumed to receive it.
 
 ## Limits
 
+- The card surface, border, elevation and text use the host theme tokens
+  (`--dsw-specific-menu` + `--dsw-menu-backdrop-filter`, `--dsw-alias-border-l2`,
+  `--dsw-elevation-panel`, `--dsw-alias-label-*`), so light and dark follow the
+  app. The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
+  `--dsw-alias-state-*` tokens and follow it too; a HEX accent is exact in both
+  themes by design.
 - Up to 12 unresolved notices are kept in the Host process; older ones fall
   off. Notices are in-memory: restarting DSH clears them.
 - Cards appear on every open page and are removed from all of them once
