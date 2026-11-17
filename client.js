@@ -620,19 +620,25 @@ window.__ModuleLoader__.load({
       const [anchor, setAnchor] = useState(null)
 
       useLayoutEffect(() => {
-        /** Re-read the largest visible Conversation body and publish its rect. */
+        /** Re-read the main Conversation body and publish its rect. */
         const measure = () => {
-          const candidates = [...document.querySelectorAll('[data-conversation-content]')]
-            .filter((node) => node instanceof HTMLElement && node.offsetParent !== null)
-          const target = candidates
-            .map((node) => ({ node, rect: node.getBoundingClientRect() }))
-            .filter((entry) => entry.rect.width > 0 && entry.rect.height > 0)
-            .sort((left, right) => right.rect.width * right.rect.height - left.rect.width * left.rect.height)[0]
+          // Only the main Conversation counts. A subagent tab in the right
+          // sidebar renders its own `data-conversation-content` body, which can
+          // be larger than the chat column; picking the largest visible one
+          // moves the cards into that pane instead of the main Session.
+          const target = [...document.querySelectorAll('[data-conversation-content]')]
+            .find((node) => node instanceof HTMLElement
+              && node.offsetParent !== null
+              && node.closest('[data-slot="main.conversation"]') !== null)
           if (target === undefined) {
             setAnchor((previous) => (previous === null ? previous : null))
             return
           }
-          const { left, top, width, height } = target.rect
+          const { left, top, width, height } = target.getBoundingClientRect()
+          if (width <= 0 || height <= 0) {
+            setAnchor((previous) => (previous === null ? previous : null))
+            return
+          }
           setAnchor((previous) => {
             if (previous !== null
               && Math.abs(previous.left - left) < 0.5
