@@ -34,6 +34,14 @@ A notice with a `timeout` also draws a countdown at the card's bottom: a
 centred, full-width bar in the notice accent plus a seconds label, both
 shrinking from the moment the card appears.
 
+## Motion
+
+The layer is clipped to the main Conversation body. A new card enters from the
+left (behind the sidebar edge) and slides right into place in 240 ms; a resolved
+card slides left behind that edge while its slot collapses in 220 ms, so every
+card below moves up instead of jumping. Both respect
+`prefers-reduced-motion`.
+
 Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
 originating Session:
 

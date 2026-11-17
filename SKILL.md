@@ -25,8 +25,9 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
 ## Acceptance
 
 - A card appears in the top-left corner of the conversation window within ~1.5 s
-  (instantly on an http page), showing the title, body, Session title and
-  Session id.
+  (instantly on an http page), sliding in from behind the sidebar, and shows the
+  title, body, Session title and Session id.
+- Dismissing a card slides it out to the left while the cards below move up.
 - Click the card: the UI switches to the Session that raised it, and that
   Session receives an `open` note.
 - Drag the card left past ~70 px: the card leaves, and the Session receives a

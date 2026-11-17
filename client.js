@@ -159,13 +159,35 @@ window.__ModuleLoader__.load({
   z-index: 2147483000;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  box-sizing: border-box;
   width: min(356px, calc(100vw - 28px));
   max-height: calc(100vh - 28px);
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* The clip is the Conversation's left edge, so a card slides in from behind
+     the sidebar and leaves behind it again instead of painting over it. */
+  overflow: hidden;
   pointer-events: none;
-  scrollbar-width: thin;
+}
+.dsh-notice-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: min(356px, 100%);
+  margin-bottom: 8px;
+  transition: grid-template-rows 220ms ease, margin-bottom 220ms ease;
+}
+.dsh-notice-slot:last-child {
+  margin-bottom: 0;
+}
+.dsh-notice-slot.is-leaving {
+  grid-template-rows: 0fr;
+  margin-bottom: 0;
+}
+.dsh-notice-slot-inner {
+  min-height: 0;
+}
+.dsh-notice-slot.is-leaving > .dsh-notice-slot-inner {
+  /* Clips the card while its row collapses, so the cards below slide up. */
+  overflow: hidden;
 }
 .dsh-notice-card {
   --dsh-notice-info: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, #ffffff);
@@ -181,6 +203,17 @@ window.__ModuleLoader__.load({
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   box-shadow: var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16));
   transition: box-shadow 140ms ease, background 140ms ease;
+  animation: dsh-notice-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes dsh-notice-enter {
+  from {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 /* Dark keeps the host state colours unchanged; only the light palette softens. */
 body[data-ds-dark-theme] .dsh-notice-card {
@@ -288,7 +321,8 @@ body[data-ds-dark-theme] .dsh-notice-card {
   color: var(--dsw-alias-bg-base, #fff);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dsh-notice-card { transition: none !important; }
+  .dsh-notice-card { animation: none !important; }
+  .dsh-notice-slot { transition: none !important; }
 }
 `
 
@@ -474,9 +508,9 @@ body[data-ds-dark-theme] .dsh-notice-card {
         // `--dsw-alias-bg-overlay` is an overlay scrim, not a surface, and is a
         // mid grey in the dark palette. Only the accent is per notice.
         '--dsh-notice-accent': accent,
-        transform: `translateX(${String(offset)}px)`,
+        transform: card.leaving ? 'translateX(-120%)' : `translateX(${String(offset)}px)`,
         opacity: card.leaving ? 0 : 1,
-        transition: dragging ? 'none' : 'transform 160ms ease, opacity 160ms ease',
+        transition: dragging ? 'none' : 'transform 200ms ease, opacity 200ms ease',
         cursor: card.replyOpen ? 'default' : dragging ? 'grabbing' : 'pointer',
         userSelect: card.replyOpen ? 'text' : 'none',
         touchAction: 'pan-y',
@@ -770,10 +804,19 @@ body[data-ds-dark-theme] .dsh-notice-card {
               ? { id: notice.id, notice, replyOpen: false, draft: '', busy: false, error: '', leaving: false }
               : { ...existing, notice })
           }
-          // A card that is already animating out stays until its own timer
-          // removes it; the Host has already forgotten it.
+          // A card that is already animating out stays until its timer removes
+          // it; a card the Host resolved (timeout, or another page's action)
+          // plays the same exit instead of vanishing mid-air.
           for (const card of previous) {
-            if (card.leaving && !next.some((entry) => entry.id === card.id)) next.push(card)
+            if (next.some((entry) => entry.id === card.id)) continue
+            if (card.leaving) {
+              next.push(card)
+              continue
+            }
+            next.push({ ...card, leaving: true })
+            window.setTimeout(() => {
+              setCards((current) => current.filter((entry) => entry.id !== card.id))
+            }, 260)
           }
           return next
         })
@@ -854,17 +897,25 @@ body[data-ds-dark-theme] .dsh-notice-card {
         setCards((previous) => previous.map((card) => (card.id === id ? { ...card, ...patch } : card)))
       }, [])
 
+      /**
+       * Play the exit (slide left + collapse) and drop the card once it ends.
+       * The Host has already forgotten it, so the local timer owns removal.
+       */
+      const retire = useCallback((id) => {
+        update(id, { leaving: true })
+        window.setTimeout(() => remove(id), 260)
+      }, [remove, update])
+
       const open = useCallback((card) => {
-        remove(card.id)
+        retire(card.id)
         openSession(card.notice.sessionId)
         void post({ id: card.id, action: 'open' }).catch(() => {})
-      }, [openSession, post, remove])
+      }, [openSession, post, retire])
 
       const dismiss = useCallback((card) => {
-        update(card.id, { leaving: true })
+        retire(card.id)
         void post({ id: card.id, action: 'dismiss' }).catch(() => {})
-        window.setTimeout(() => remove(card.id), 220)
-      }, [post, remove, update])
+      }, [post, retire])
 
       const toggleReply = useCallback((card) => {
         update(card.id, { replyOpen: !card.replyOpen, error: '' })
@@ -875,20 +926,21 @@ body[data-ds-dark-theme] .dsh-notice-card {
         if (text === '') return
         update(card.id, { busy: true, error: '' })
         post({ id: card.id, action: 'reply', text })
-          .then(() => remove(card.id))
+          .then(() => retire(card.id))
           .catch((error) => update(card.id, {
             busy: false,
             error: error instanceof Error ? error.message : String(error),
           }))
-      }, [post, remove, update])
+      }, [post, retire, update])
 
       const layerStyle = anchor === null
         ? undefined
         : {
-            top: Math.round(anchor.top + 12),
-            left: Math.round(anchor.left + 12),
-            width: Math.max(180, Math.min(356, Math.round(anchor.width - 24))),
-            maxHeight: Math.max(140, Math.round(anchor.height - 24)),
+            top: Math.round(anchor.top),
+            left: Math.round(anchor.left),
+            width: Math.round(anchor.width),
+            height: Math.round(anchor.height),
+            padding: 12,
           }
 
       return h(
@@ -904,17 +956,27 @@ body[data-ds-dark-theme] .dsh-notice-card {
             'aria-live': 'polite',
             style: layerStyle,
           },
-          cards.map((card) => h(NoticeCard, {
-            key: card.id,
-            card,
-            t,
-            openSession,
-            onOpen: open,
-            onDismiss: dismiss,
-            onReply: reply,
-            onToggleReply: toggleReply,
-            onDraft: (current, value) => update(current.id, { draft: value }),
-          })),
+          cards.map((card) => h(
+            'div',
+            {
+              key: card.id,
+              className: `dsh-notice-slot${card.leaving ? ' is-leaving' : ''}`,
+            },
+            h(
+              'div',
+              { className: 'dsh-notice-slot-inner' },
+              h(NoticeCard, {
+                card,
+                t,
+                openSession,
+                onOpen: open,
+                onDismiss: dismiss,
+                onReply: reply,
+                onToggleReply: toggleReply,
+                onDraft: (current, value) => update(current.id, { draft: value }),
+              }),
+            ),
+          )),
         ),
       )
     }
