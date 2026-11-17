@@ -1,0 +1,3 @@
+- insert:
+    - id: notice
+      name: '@local/dsh-notice'

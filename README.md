@@ -1,0 +1,69 @@
+# Notice cards
+
+`@local/dsh-notice` adds one agent tool, `notice`, and one Client overlay: a
+stack of cards in the top-left corner of the DSH Web UI.
+
+## The tool
+
+```
+notice(
+  description: string,   // required: why this notice is shown
+  notice: string,        // required: card body, up to 4000 characters
+  title?: string,        // card title, up to 120 characters
+  color?: string         // INFO | SUCCESS | WARN | ERROR | #rrggbb
+)
+```
+
+The call returns as soon as the notice is stored — it does not wait for the
+user. Each notice is addressed (`notice-1`, `notice-2`, …) and names the
+Session that raised it: title and id are snapshotted at creation time.
+
+## What the card does
+
+| User action | Result |
+|---|---|
+| Click the card | Opens the Session that raised it and records `open` there |
+| Drag the card to the left (past ~70 px) | Removes it and records `dismiss` |
+| Right-click the card | Opens a multi-line reply box: Enter sends, Shift+Enter breaks the line, Esc cancels; the text is recorded as `reply` |
+| ✕ button / Backspace | Same as a left swipe |
+
+Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
+originating Session:
+
+- `open` says the user jumped here and is looking at this conversation;
+- `dismiss` says the user may not have read the notice, so its content is
+  unread and should not be assumed acted upon;
+- `reply` quotes the user's own text verbatim, marked as data.
+
+Dismissing or opening never wakes an idle Session: the message is injected into
+its next admitted step. A reply is real user input, so a live Session receives
+it as a follow-up and an unloaded Session is resumed to receive it.
+
+## Limits
+
+- Up to 12 unresolved notices are kept in the Host process; older ones fall
+  off. Notices are in-memory: restarting DSH clears them.
+- Cards appear on every open page and are removed from all of them once
+  resolved. Real-time delivery uses SSE on an `http(s)` page and a 1.5 s poll on
+  `dsh-app://app`, so the worst-case latency is about 1.5 s.
+- Opening a card for a subagent Session jumps to that Session's view; if the
+  Host cannot resolve the Session, the click is still recorded as `open`.
+- A reply is capped at 4000 characters. The card body scrolls after about six
+  lines.
+
+## Icon
+
+`icon.svg` is an original bell-with-unread-badge drawn for this feature (the
+whale mark in `dsh_plugins/dsh-opener/icon.svg` depicts the DSH brand, not
+notifications). To use the whale instead, replace `icon.svg` — no code change
+is needed.
+
+## Files
+
+| File | Role |
+|---|---|
+| `index.js` | Host: `notice` tool, notice store, `/dsh-notice/state`, `/dsh-notice/action`, `/dsh-notice/events`, context injection |
+| `client.js` | Client: `shell.overlay` card stack, click/drag/reply interactions |
+| `cordis.patch.yml` | Inserts the `notice` row |
+| `locale/*.json` | Plugin Manager title and description |
+| `icon.svg` | Plugin icon |

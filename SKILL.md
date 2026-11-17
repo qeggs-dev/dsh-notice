@@ -1,0 +1,37 @@
+---
+name: dsh-notice
+description: Install and verify the notice plugin — an agent-raised card in the top-left corner of the DSH Web UI with click-to-open, swipe-to-dismiss, right-click reply, and every reaction recorded in the Session that raised it.
+---
+
+# Notice cards
+
+Use this bundle when an agent should be able to surface a notification without
+blocking its turn, and learn what the user did with it.
+
+## Install
+
+1. Open **Plugins** in DSH.
+2. **Add plugin** → choose `local-dsh-notice-1.0.0.tgz` from this bundle (or the
+   `notice/` directory).
+3. Confirm the new **Notice cards** row is enabled.
+4. Reload the page once: a freshly installed Client half is not part of the page
+   that was already open.
+
+## Use
+
+Ask the agent to call `notice` with `description`, `notice`, and optionally
+`title` and `color` (`INFO`, `SUCCESS`, `WARN`, `ERROR`, or `#rrggbb`).
+
+## Acceptance
+
+- A card appears in the top-left corner within ~1.5 s (instantly on an http
+  page), showing the title, body, Session title and Session id.
+- Click the card: the UI switches to the Session that raised it, and that
+  Session receives an `open` note.
+- Drag the card left past ~70 px: the card leaves, and the Session receives a
+  `dismiss` note.
+- Right-click the card: a reply box opens; Enter sends, Shift+Enter adds a line,
+  Esc cancels. The Session receives a `reply` note quoting the text.
+- With two pages open, resolving a card on one removes it from the other within
+  ~1.5 s.
+- Turn the plugin off: the `notice` tool disappears and no card is drawn.

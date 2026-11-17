@@ -1,0 +1,779 @@
+/**
+ * Client half of the `notice` plugin.
+ *
+ * One `shell.overlay` entry owns a fixed top-left stack of notice cards:
+ *
+ * - it subscribes to the Host's notice list (SSE on an http(s) page, a 1.5 s
+ *   poll everywhere, so a `dsh-app://app` page still stays in sync),
+ * - a click opens the Session that raised the notice and reports `open`,
+ * - a leftward pointer drag removes the card and reports `dismiss`,
+ * - a right-click turns the card into a small reply box; Enter sends,
+ *   Shift+Enter breaks the line, Esc cancels, and the text goes back as `reply`,
+ * - every card names its Session (title and id), and disappears from all pages
+ *   once it is resolved.
+ *
+ * Reporting is the whole point: the Host records the reaction in the Session
+ * that raised the notice, so the model learns what the user did with it.
+ */
+
+window.__ModuleLoader__.load({
+  id: '@local/dsh-notice',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useRef, useState } = React
+
+    const STATE_PATH = '/dsh-notice/state'
+    const ACTION_PATH = '/dsh-notice/action'
+    const EVENTS_PATH = '/dsh-notice/events'
+    const NS = 'notice'
+    /** Poll cadence: the reliable transport on every page origin. */
+    const POLL_MS = 1500
+    /** Leftward travel, in px, that dismisses a card. */
+    const SWIPE_THRESHOLD = 70
+    /** Characters turned away from a reply by the textarea. */
+    const MAX_REPLY = 4000
+
+    const EN = {
+      defaultTitle: 'Notice',
+      region: 'Notices',
+      from: 'From',
+      untitled: 'Untitled session',
+      hint: 'Click to open · drag left to dismiss · right-click to reply',
+      replyPlaceholder: 'Reply to this notice…',
+      send: 'Send',
+      sending: 'Sending…',
+      cancel: 'Cancel',
+      dismiss: 'Dismiss this notice',
+      open: 'Open the session that raised this notice',
+      delete: 'Dismiss',
+    }
+    const ZH = {
+      defaultTitle: '通知',
+      region: '通知',
+      from: '来自',
+      untitled: '未命名会话',
+      hint: '点击跳转 · 左划忽略 · 右键回复',
+      replyPlaceholder: '回复这条通知…',
+      send: '发送',
+      sending: '发送中…',
+      cancel: '取消',
+      dismiss: '忽略这条通知',
+      open: '打开发起这条通知的会话',
+      delete: '忽略',
+    }
+
+    /**
+     * Register this plugin's own strings and bind a translator, falling back to
+     * a local dictionary when the locale service is unavailable.
+     *
+     * @param {object} ctx - the Client plugin context.
+     * @returns {(key: string) => string} translator.
+     */
+    function makeTranslator(ctx) {
+      let bound = null
+      try {
+        ctx?.locale?.register(NS, 'en', EN)
+        ctx?.locale?.register(NS, 'zh', ZH)
+        bound = ctx?.locale?.bind(NS) ?? null
+      } catch {
+        bound = null
+      }
+      let zh = false
+      try {
+        zh = (navigator.language || 'en').toLowerCase().startsWith('zh')
+      } catch {
+        zh = false
+      }
+      const fallback = zh ? ZH : EN
+      return (key) => {
+        try {
+          const value = bound?.(key)
+          if (typeof value === 'string' && value !== '' && value !== key) return value
+        } catch {
+          // Fall through to the local dictionary.
+        }
+        return fallback[key] ?? key
+      }
+    }
+
+    /** Preset accents. Each resolves to a host theme token, so both themes work. */
+    const TONES = {
+      INFO: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
+      SUCCESS: 'var(--dsw-alias-state-success-primary, #2f9e68)',
+      WARN: 'var(--dsw-alias-state-warn-primary, #d29404)',
+      ERROR: 'var(--dsw-alias-state-error-primary, #d24b4b)',
+    }
+
+    /**
+     * Resolve the notice accent: a literal hex, or a preset theme token.
+     *
+     * @param {string} color - wire colour.
+     * @returns {string} a CSS colour.
+     */
+    function accentOf(color) {
+      if (typeof color === 'string' && color.startsWith('#')) return color
+      return TONES[color] ?? TONES.INFO
+    }
+
+    /**
+     * Coerce one wire record into a notice this component can render.
+     *
+     * @param {unknown} raw - one list item.
+     * @returns {object|null} notice or null.
+     */
+    function noticeOf(raw) {
+      if (raw === null || typeof raw !== 'object') return null
+      const value = /** @type {Record<string, unknown>} */ (raw)
+      if (typeof value.id !== 'string' || value.id === '') return null
+      return {
+        id: value.id,
+        seq: typeof value.seq === 'number' ? value.seq : 0,
+        ts: typeof value.ts === 'number' ? value.ts : 0,
+        title: typeof value.title === 'string' ? value.title : '',
+        text: typeof value.text === 'string' ? value.text : '',
+        color: typeof value.color === 'string' ? value.color : 'INFO',
+        sessionId: typeof value.sessionId === 'string' ? value.sessionId : '',
+        sessionTitle: typeof value.sessionTitle === 'string' ? value.sessionTitle : '',
+      }
+    }
+
+    /** Styles are scoped by class; only host theme tokens and literal accents. */
+    const CSS = `
+.dsh-notice-layer {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(356px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  pointer-events: none;
+  scrollbar-width: thin;
+}
+.dsh-notice-card {
+  pointer-events: auto;
+  outline: none;
+  transition: box-shadow 140ms ease;
+}
+.dsh-notice-card:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.18) !important;
+}
+.dsh-notice-card:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
+  outline-offset: 2px;
+}
+.dsh-notice-icon-button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 -3px 0 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dsh-notice-icon-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-notice-icon-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
+  outline-offset: 1px;
+}
+.dsh-notice-reply {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 38px;
+  max-height: 120px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+  user-select: text;
+}
+.dsh-notice-reply:focus {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 0;
+  border-color: transparent;
+}
+.dsh-notice-button {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 2px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dsh-notice-button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.55;
+}
+.dsh-notice-button-secondary {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-notice-button-secondary:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+}
+.dsh-notice-button-primary {
+  border: 1px solid var(--dsw-alias-state-business-primary, #2f7fd1);
+  background: var(--dsw-alias-state-business-primary, #2f7fd1);
+  color: var(--dsw-alias-bg-base, #fff);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-notice-card { transition: none !important; }
+}
+`
+
+    /** A small bell that inherits `currentColor`. */
+    function BellGlyph({ color }) {
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 16 16',
+          width: 14,
+          height: 14,
+          'aria-hidden': true,
+          style: { display: 'block', flex: 'none', color },
+        },
+        h('path', {
+          d: 'M8 1.9a3.6 3.6 0 0 0-3.6 3.6v2.4c0 .6-.2 1.2-.6 1.7l-.5.7c-.3.4 0 .9.5.9h8.4c.5 0 .8-.5.5-.9l-.5-.7a2.7 2.7 0 0 1-.6-1.7V5.5A3.6 3.6 0 0 0 8 1.9Z',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M6.3 12.9a1.8 1.8 0 0 0 3.4 0',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinecap: 'round',
+        }),
+      )
+    }
+
+    /**
+     * One notice card: title, body, sender, and the three interactions.
+     *
+     * @param {object} props - card props supplied by the layer.
+     * @returns {object} React element.
+     */
+    function NoticeCard({ card, t, onOpen, onDismiss, onReply, onToggleReply, onDraft, openSession }) {
+      const [offset, setOffset] = useState(0)
+      const [dragging, setDragging] = useState(false)
+      const drag = useRef(null)
+      const suppressClickUntil = useRef(0)
+      const replyRef = useRef(null)
+      const notice = card.notice
+      const accent = accentOf(notice.color)
+      const title = notice.title === '' ? t('defaultTitle') : notice.title
+      const sessionTitle = notice.sessionTitle === '' ? t('untitled') : notice.sessionTitle
+
+      useEffect(() => {
+        if (!card.replyOpen) return undefined
+        const element = replyRef.current
+        if (element === null) return undefined
+        element.focus()
+        try {
+          element.setSelectionRange(element.value.length, element.value.length)
+        } catch {
+          // Selection is a nicety.
+        }
+        return undefined
+      }, [card.replyOpen])
+
+      /** True for the card's own controls, which must not start a drag or click. */
+      function isControl(target) {
+        return target instanceof window.Element &&
+          target.closest('button, a, input, textarea, select') !== null
+      }
+
+      const onPointerDown = (event) => {
+        if (event.button !== 0 || card.replyOpen || card.busy || card.leaving) return
+        if (isControl(event.target)) return
+        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+        setDragging(true)
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // Capture is a nicety; the card's own listeners still see the drag.
+        }
+      }
+
+      const onPointerMove = (event) => {
+        const current = drag.current
+        if (current === null || current.pointerId !== event.pointerId) return
+        const dx = event.clientX - current.x
+        const dy = event.clientY - current.y
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) current.moved = true
+        // Only leftward travel moves the card; a right drag leaves it in place.
+        setOffset(Math.min(0, dx))
+      }
+
+      const endDrag = (event) => {
+        const current = drag.current
+        if (current === null || current.pointerId !== event.pointerId) return
+        drag.current = null
+        setDragging(false)
+        const dx = event.clientX - current.x
+        const dy = event.clientY - current.y
+        if (current.moved) suppressClickUntil.current = Date.now() + 260
+        if (dx <= -SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
+          setOffset(-420)
+          onDismiss(card)
+          return
+        }
+        setOffset(0)
+      }
+
+      const onClick = (event) => {
+        if (card.replyOpen || card.busy || card.leaving) return
+        if (isControl(event.target)) return
+        if (Date.now() < suppressClickUntil.current) return
+        openSession(notice.sessionId)
+        onOpen(card)
+      }
+
+      const onContextMenu = (event) => {
+        event.preventDefault()
+        if (card.replyOpen || card.busy || card.leaving) return
+        onToggleReply(card)
+      }
+
+      const onKeyDown = (event) => {
+        if (card.replyOpen) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          openSession(notice.sessionId)
+          onOpen(card)
+        }
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault()
+          onDismiss(card)
+        }
+        if (event.key === 'r' || event.key === 'R') {
+          event.preventDefault()
+          onToggleReply(card)
+        }
+      }
+
+      const onTextKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onToggleReply(card)
+          return
+        }
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault()
+          if (!card.busy && card.draft.trim() !== '') onReply(card)
+        }
+      }
+
+      const onTextInput = (event) => {
+        const element = event.currentTarget
+        element.style.height = 'auto'
+        element.style.height = `${String(Math.min(element.scrollHeight, 120))}px`
+      }
+
+      const style = {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 5,
+        boxSizing: 'border-box',
+        padding: '8px 10px 7px',
+        borderRadius: 10,
+        border: '1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3))',
+        borderLeft: `3px solid ${accent}`,
+        background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #ffffff))',
+        color: 'var(--dsw-alias-label-primary, #1f1f1f)',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16)',
+        transform: `translateX(${String(offset)}px)`,
+        opacity: card.leaving ? 0 : 1,
+        transition: dragging ? 'none' : 'transform 160ms ease, opacity 160ms ease',
+        cursor: card.replyOpen ? 'default' : dragging ? 'grabbing' : 'pointer',
+        userSelect: card.replyOpen ? 'text' : 'none',
+        touchAction: 'pan-y',
+        font: 'inherit',
+        overflow: 'hidden',
+      }
+
+      return h(
+        'div',
+        {
+          className: 'dsh-notice-card',
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': `${title} — ${t('open')}`,
+          style,
+          onClick,
+          onContextMenu,
+          onKeyDown,
+          onPointerDown,
+          onPointerMove,
+          onPointerUp: endDrag,
+          onPointerCancel: endDrag,
+        },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+          h(BellGlyph, { color: accent }),
+          h(
+            'div',
+            {
+              style: {
+                flex: 1,
+                minWidth: 0,
+                fontSize: 13,
+                fontWeight: 600,
+                lineHeight: '18px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              },
+            },
+            title,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dsh-notice-icon-button',
+              title: t('dismiss'),
+              'aria-label': t('dismiss'),
+              onClick: (event) => {
+                event.stopPropagation()
+                onDismiss(card)
+              },
+              onPointerDown: (event) => event.stopPropagation(),
+            },
+            '✕',
+          ),
+        ),
+        h(
+          'div',
+          {
+            style: {
+              fontSize: 12.5,
+              lineHeight: 1.5,
+              color: 'var(--dsw-alias-label-secondary, #555555)',
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              maxHeight: '6.2em',
+              overflowY: 'auto',
+              userSelect: 'text',
+            },
+          },
+          notice.text,
+        ),
+        card.replyOpen
+          ? h(
+              'div',
+              {
+                style: { display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 1 },
+                onClick: (event) => event.stopPropagation(),
+                onPointerDown: (event) => event.stopPropagation(),
+              },
+              h('textarea', {
+                ref: replyRef,
+                className: 'dsh-notice-reply',
+                value: card.draft,
+                maxLength: MAX_REPLY,
+                rows: 2,
+                placeholder: t('replyPlaceholder'),
+                'aria-label': t('replyPlaceholder'),
+                onChange: (event) => onDraft(card, event.target.value),
+                onInput: onTextInput,
+                onKeyDown: onTextKeyDown,
+              }),
+              card.error === ''
+                ? null
+                : h(
+                    'div',
+                    {
+                      role: 'alert',
+                      style: { fontSize: 11, lineHeight: 1.4, color: 'var(--dsw-alias-state-error-primary, #d24b4b)' },
+                    },
+                    card.error,
+                  ),
+              h(
+                'div',
+                { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-notice-button dsh-notice-button-secondary',
+                    onClick: () => onToggleReply(card),
+                  },
+                  t('cancel'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-notice-button dsh-notice-button-primary',
+                    'aria-disabled': card.busy || card.draft.trim() === '' ? 'true' : 'false',
+                    onClick: () => {
+                      if (!card.busy && card.draft.trim() !== '') onReply(card)
+                    },
+                  },
+                  card.busy ? t('sending') : t('send'),
+                ),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1,
+              paddingTop: 5,
+              borderTop: '1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18))',
+              fontSize: 10.5,
+              lineHeight: 1.4,
+              color: 'var(--dsw-alias-label-secondary, #666666)',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', gap: 4, minWidth: 0 } },
+            h('span', { style: { flex: 'none', opacity: 0.8 } }, `${t('from')} `),
+            h(
+              'span',
+              {
+                style: {
+                  minWidth: 0,
+                  fontWeight: 600,
+                  color: 'var(--dsw-alias-label-primary, #1f1f1f)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                },
+                title: sessionTitle,
+              },
+              sessionTitle,
+            ),
+          ),
+          h(
+            'div',
+            {
+              style: {
+                fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace',
+                fontSize: 10,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              },
+              title: notice.sessionId,
+            },
+            notice.sessionId,
+          ),
+          h('div', { style: { opacity: 0.8 } }, t('hint')),
+        ),
+      )
+    }
+
+    /**
+     * The overlay entry: keeps the notice list in sync and owns user actions.
+     *
+     * @param {{ t: (key: string) => string, openSession: (sessionId: string) => void }} props - injected dependencies.
+     * @returns {object} React element.
+     */
+    function NoticeLayer({ t, openSession }) {
+      const [cards, setCards] = useState([])
+
+      /** Reconcile the Host's list, keeping per-card UI state for surviving ids. */
+      const apply = useCallback((list) => {
+        setCards((previous) => {
+          const previousById = new Map(previous.map((card) => [card.id, card]))
+          const next = []
+          for (const raw of list) {
+            const notice = noticeOf(raw)
+            if (notice === null) continue
+            const existing = previousById.get(notice.id)
+            next.push(existing === undefined
+              ? { id: notice.id, notice, replyOpen: false, draft: '', busy: false, error: '', leaving: false }
+              : { ...existing, notice })
+          }
+          // A card that is already animating out stays until its own timer
+          // removes it; the Host has already forgotten it.
+          for (const card of previous) {
+            if (card.leaving && !next.some((entry) => entry.id === card.id)) next.push(card)
+          }
+          return next
+        })
+      }, [])
+
+      useEffect(() => {
+        let disposed = false
+        let timer = null
+        let stream = null
+
+        const load = async () => {
+          if (disposed) return
+          try {
+            const response = await fetch(STATE_PATH, { cache: 'no-store', credentials: 'include' })
+            if (!response.ok) return
+            const payload = await response.json()
+            if (!disposed) apply(Array.isArray(payload?.notices) ? payload.notices : [])
+          } catch {
+            // Host not up yet or page shutting down; the next tick retries.
+          }
+        }
+
+        void load()
+        timer = window.setInterval(() => void load(), POLL_MS)
+
+        // The stream makes a card appear immediately on an http(s) page; the
+        // poll keeps working where EventSource cannot reach the listener.
+        if ((location.protocol === 'http:' || location.protocol === 'https:') && typeof window.EventSource === 'function') {
+          try {
+            stream = new window.EventSource(EVENTS_PATH, { withCredentials: true })
+            stream.onmessage = (event) => {
+              try {
+                const payload = JSON.parse(event.data)
+                apply(Array.isArray(payload?.notices) ? payload.notices : [])
+              } catch {
+                // A malformed frame is not fatal for the stream.
+              }
+            }
+          } catch {
+            // Polling alone is enough.
+          }
+        }
+
+        return () => {
+          disposed = true
+          if (timer !== null) window.clearInterval(timer)
+          if (stream !== null) stream.close()
+        }
+      }, [apply])
+
+      /** Send one reaction to the Host; resolves to its acknowledgement. */
+      const post = useCallback(async (body) => {
+        const response = await fetch(ACTION_PATH, {
+          method: 'POST',
+          cache: 'no-store',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          keepalive: true,
+        })
+        let payload
+        try {
+          payload = await response.json()
+        } catch {
+          payload = undefined
+        }
+        if (!response.ok || payload?.ok !== true) {
+          throw new Error(payload?.error ?? `HTTP ${String(response.status)}`)
+        }
+        return payload
+      }, [])
+
+      const remove = useCallback((id) => {
+        setCards((previous) => previous.filter((card) => card.id !== id))
+      }, [])
+
+      const update = useCallback((id, patch) => {
+        setCards((previous) => previous.map((card) => (card.id === id ? { ...card, ...patch } : card)))
+      }, [])
+
+      const open = useCallback((card) => {
+        remove(card.id)
+        openSession(card.notice.sessionId)
+        void post({ id: card.id, action: 'open' }).catch(() => {})
+      }, [openSession, post, remove])
+
+      const dismiss = useCallback((card) => {
+        update(card.id, { leaving: true })
+        void post({ id: card.id, action: 'dismiss' }).catch(() => {})
+        window.setTimeout(() => remove(card.id), 220)
+      }, [post, remove, update])
+
+      const toggleReply = useCallback((card) => {
+        update(card.id, { replyOpen: !card.replyOpen, error: '' })
+      }, [update])
+
+      const reply = useCallback((card) => {
+        const text = card.draft.trim()
+        if (text === '') return
+        update(card.id, { busy: true, error: '' })
+        post({ id: card.id, action: 'reply', text })
+          .then(() => remove(card.id))
+          .catch((error) => update(card.id, {
+            busy: false,
+            error: error instanceof Error ? error.message : String(error),
+          }))
+      }, [post, remove, update])
+
+      return h(
+        React.Fragment,
+        null,
+        h('style', { key: 'dsh-notice-style' }, CSS),
+        h(
+          'div',
+          {
+            className: 'dsh-notice-layer',
+            role: 'region',
+            'aria-label': t('region'),
+            'aria-live': 'polite',
+          },
+          cards.map((card) => h(NoticeCard, {
+            key: card.id,
+            card,
+            t,
+            openSession,
+            onOpen: open,
+            onDismiss: dismiss,
+            onReply: reply,
+            onToggleReply: toggleReply,
+            onDraft: (current, value) => update(current.id, { draft: value }),
+          })),
+        ),
+      )
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const t = makeTranslator(ctx)
+        const openSession = (sessionId) => {
+          if (typeof sessionId !== 'string' || sessionId === '') return
+          try {
+            ctx.get('uiWorkspace')?.openSession(sessionId)
+          } catch {
+            // The Host still records the click even if navigation is unavailable.
+          }
+        }
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+          { name: 'shell.overlay', id: 'notice', order: 910 },
+          () => h(NoticeLayer, { t, openSession }),
+        ))
+      },
+    }
+  },
+})
