@@ -35,4 +35,8 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
   Esc cancels. The Session receives a `reply` note quoting the text.
 - With two pages open, resolving a card on one removes it from the other within
   ~1.5 s.
+- With `timeout: 5`, leave the card alone: it disappears near the deadline and
+  the Session receives a `timeout` note (not `dismissed`).
+- With `timeout: 10`, dismiss the card immediately: the Session receives
+  `dismissed` and no `timeout` note arrives later.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.

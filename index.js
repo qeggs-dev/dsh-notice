@@ -38,6 +38,8 @@ const MAX_TITLE = 120
 const MAX_BODY = 4000
 const MAX_REPLY = 4000
 const MAX_DESCRIPTION = 500
+/** Longest accepted auto-close delay, in seconds (7 days). */
+const MAX_TIMEOUT = 604800
 /** Body bytes embedded in one Session message. */
 const QUOTED_BODY = 800
 /** Comment cadence that keeps an idle proxy from dropping the stream. */
@@ -226,6 +228,25 @@ function replyMessage(notice, reply) {
 }
 
 /**
+ * Render the context a notice leaves when its own timeout closes it.
+ *
+ * @param {object} notice - the notice record.
+ * @returns {string} message text.
+ */
+function timeoutMessage(notice) {
+  return [
+    `<notice_event action="timeout" notice_id="${notice.id}" timeout_seconds="${String(notice.timeout)}">`,
+    `The notice titled "${notice.title}" was not opened, dismissed, or replied to within ${String(notice.timeout)} seconds, so it closed itself as timed out.`,
+    'The notice said:',
+    '<notice_body>',
+    clip(notice.notice, QUOTED_BODY),
+    '</notice_body>',
+    'The user may not have seen it. Do not treat it as read or acted upon; if it still matters, surface it again or restate it in your next reply.',
+    '</notice_event>',
+  ].join('\n')
+}
+
+/**
  * Register the notice tool, the notice store, and the transport.
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
@@ -233,6 +254,8 @@ function replyMessage(notice, reply) {
 export function apply(ctx) {
   /** Unresolved notices, oldest first. */
   const notices = new Map()
+  /** Auto-close timers, by notice id. */
+  const timers = new Map()
   /** Open SSE responses; one entry per connected page. */
   const subscribers = new Set()
   /** Monotonic notice number, used in ids. */
@@ -372,6 +395,31 @@ export function apply(ctx) {
     }
   }
 
+  /** Drop one notice's auto-close timer, if it has one. */
+  function clearTimer(id) {
+    const timer = timers.get(id)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    timers.delete(id)
+  }
+
+  /**
+   * Close one notice because its timeout elapsed, and record the outcome.
+   *
+   * The notice is removed first, so a page that is polling cannot re-show it;
+   * the timeout note is observational (`inject`, no turn) like a dismissal.
+   *
+   * @param {string} id - notice id.
+   */
+  function expire(id) {
+    const notice = notices.get(id)
+    if (notice === undefined) return
+    timers.delete(id)
+    notices.delete(id)
+    broadcast()
+    void deliver(notice.sessionId, timeoutMessage(notice), false)
+  }
+
   /**
    * Apply one user reaction: drop the notice, then record it in its Session.
    *
@@ -393,6 +441,7 @@ export function apply(ctx) {
     }
 
     notices.delete(id)
+    clearTimer(id)
     broadcast()
 
     const text = action === 'reply'
@@ -505,6 +554,8 @@ export function apply(ctx) {
     }
     subscribers.clear()
     notices.clear()
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
   }, 'notice: dispose streams')
 
   /* ------------------------------------------------------------------ */
@@ -515,7 +566,7 @@ export function apply(ctx) {
     name: 'notice',
     description: `Show a notice card in the top-left corner of the conversation window in the DSH Web UI. The card names the Session that raised it (id and title) and stays until the user acts: clicking it jumps to that Session, dragging it left dismisses it, right-clicking opens a reply box. Each reaction is recorded in that same Session as context, so you learn whether the user opened, ignored, or answered the notice.
 
-The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. Use it to surface something the user should see now — a decision, a finished long task, a warning — without blocking this turn.`,
+The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. With \`timeout\`, an untouched card closes itself after that many seconds and records a timeout result in the same Session, so you can tell "no reaction" apart from "ignored".`,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -537,19 +588,26 @@ The call returns as soon as the notice is stored; it does not wait for the user.
           type: 'string',
           description: 'Accent colour: INFO, SUCCESS, WARN, ERROR, or a hex colour such as #2f7fd1. Defaults to INFO.',
         },
+        timeout: {
+          type: 'integer',
+          minimum: 0,
+          maximum: MAX_TIMEOUT,
+          description: `Auto-close the notice after this many seconds without a user reaction (0 or omitted = never, max ${String(MAX_TIMEOUT)}). On expiry the card disappears and a timeout result is recorded in this Session.`,
+        },
       },
     },
     output: {
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['noticeId', 'sessionId', 'sessionTitle', 'pages', 'delivered'],
+        required: ['noticeId', 'sessionId', 'sessionTitle', 'pages', 'delivered', 'timeoutSeconds'],
         properties: {
           noticeId: { type: 'string' },
           sessionId: { type: 'string' },
           sessionTitle: { type: 'string' },
           pages: { type: 'integer' },
           delivered: { type: 'boolean' },
+          timeoutSeconds: { type: 'integer' },
         },
       },
       render: (_args, value) => {
@@ -559,7 +617,10 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         const head = value.delivered
           ? `Notice ${value.noticeId} is on screen in ${String(value.pages)} open page(s); it was raised by ${session}.`
           : `Notice ${value.noticeId} is queued for ${session}: no DSH page is open right now, so it will appear when one opens.`
-        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.`)
+        const autoClose = value.timeoutSeconds > 0
+          ? `\nIt closes itself and records a timeout if the user does not act within ${String(value.timeoutSeconds)} s.`
+          : ''
+        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.${autoClose}`)
       },
     },
     isConcurrencySafe: () => true,
@@ -583,6 +644,8 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       }
 
       const title = cleanText(args?.title, MAX_TITLE)
+      const rawTimeout = typeof args?.timeout === 'number' && Number.isFinite(args.timeout) ? Math.round(args.timeout) : 0
+      const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
       const sessionTitle = await titleOf(sessionId, exec.signal)
 
       sequence += 1
@@ -595,12 +658,19 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         color,
         sessionId,
         sessionTitle,
+        timeout,
       }
       notices.set(record.id, record)
       while (notices.size > MAX_NOTICES) {
         const oldest = notices.keys().next()
         if (oldest.done === true) break
         notices.delete(oldest.value)
+        clearTimer(oldest.value)
+      }
+      if (timeout > 0) {
+        const timer = setTimeout(() => expire(record.id), timeout * 1000)
+        timer.unref?.()
+        timers.set(record.id, timer)
       }
       broadcast()
 
@@ -611,6 +681,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         sessionTitle,
         pages,
         delivered: pages > 0,
+        timeoutSeconds: timeout,
       }
     },
   })

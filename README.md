@@ -11,7 +11,8 @@ notice(
   description: string,   // required: why this notice is shown
   notice: string,        // required: card body, up to 4000 characters
   title?: string,        // card title, up to 120 characters
-  color?: string         // INFO | SUCCESS | WARN | ERROR | #rrggbb
+  color?: string,        // INFO | SUCCESS | WARN | ERROR | #rrggbb
+  timeout?: number       // seconds without a reaction before the card closes itself
 )
 ```
 
@@ -27,6 +28,7 @@ Session that raised it: title and id are snapshotted at creation time.
 | Drag the card to the left (past ~70 px) | Removes it and records `dismiss` |
 | Right-click the card | Opens a multi-line reply box: Enter sends, Shift+Enter breaks the line, Esc cancels; the text is recorded as `reply` |
 | ✕ button / Backspace | Same as a left swipe |
+| `timeout` elapses first | The card closes itself and records `timeout` (the user did not react in time) |
 
 Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
 originating Session:
@@ -34,7 +36,9 @@ originating Session:
 - `open` says the user jumped here and is looking at this conversation;
 - `dismiss` says the user may not have read the notice, so its content is
   unread and should not be assumed acted upon;
-- `reply` quotes the user's own text verbatim, marked as data.
+- `reply` quotes the user's own text verbatim, marked as data;
+- `timeout` says the user did not react within the requested seconds, so the
+  notice closed itself and may never have been read.
 
 Dismissing or opening never wakes an idle Session: the message is injected into
 its next admitted step. A reply is real user input, so a live Session receives
@@ -48,6 +52,9 @@ it as a follow-up and an unloaded Session is resumed to receive it.
   app. The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
   `--dsw-alias-state-*` tokens and follow it too; a HEX accent is exact in both
   themes by design.
+- `timeout` is in seconds, `0` means never, and the maximum is 604800 (7 days).
+  Acting on the card before the deadline cancels the timer, so a notice never
+  reports both an action and a timeout.
 - Up to 12 unresolved notices are kept in the Host process; older ones fall
   off. Notices are in-memory: restarting DSH clears them.
 - Cards appear on every open page and are removed from all of them once
