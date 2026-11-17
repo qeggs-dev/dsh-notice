@@ -97,12 +97,18 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Preset accents. Each resolves to a host theme token, so both themes work. */
+    /**
+     * Preset accents, resolved by CSS per theme.
+     *
+     * The light palette lightens the state colour toward white (the user wants
+     * quiet presets on a light surface); dark keeps the host state colour as
+     * is. A HEX accent bypasses this and stays exact.
+     */
     const TONES = {
-      INFO: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
-      SUCCESS: 'var(--dsw-alias-state-success-primary, #2f9e68)',
-      WARN: 'var(--dsw-alias-state-warn-primary, #d29404)',
-      ERROR: 'var(--dsw-alias-state-error-primary, #d24b4b)',
+      INFO: 'var(--dsh-notice-info, var(--dsw-alias-state-business-primary, #2f7fd1))',
+      SUCCESS: 'var(--dsh-notice-success, var(--dsw-alias-state-success-primary, #2f9e68))',
+      WARN: 'var(--dsh-notice-warn, var(--dsw-alias-state-warn-primary, #d29404))',
+      ERROR: 'var(--dsh-notice-error, var(--dsw-alias-state-error-primary, #d24b4b))',
     }
 
     /**
@@ -156,6 +162,10 @@ window.__ModuleLoader__.load({
   scrollbar-width: thin;
 }
 .dsh-notice-card {
+  --dsh-notice-info: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, #ffffff);
+  --dsh-notice-success: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, #ffffff);
+  --dsh-notice-warn: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, #ffffff);
+  --dsh-notice-error: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, #ffffff);
   pointer-events: auto;
   outline: none;
   border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
@@ -165,6 +175,13 @@ window.__ModuleLoader__.load({
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   box-shadow: var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16));
   transition: box-shadow 140ms ease, background 140ms ease;
+}
+/* Dark keeps the host state colours unchanged; only the light palette softens. */
+body[data-ds-dark-theme] .dsh-notice-card {
+  --dsh-notice-info: var(--dsw-alias-state-business-primary);
+  --dsh-notice-success: var(--dsw-alias-state-success-primary);
+  --dsh-notice-warn: var(--dsw-alias-state-warn-primary);
+  --dsh-notice-error: var(--dsw-alias-state-error-primary);
 }
 .dsh-notice-card:hover {
   background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
