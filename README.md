@@ -12,7 +12,9 @@ notice(
   notice: string,        // required: card body, up to 4000 characters
   title?: string,        // card title, up to 120 characters
   color?: string,        // INFO | SUCCESS | WARN | ERROR | #rrggbb
-  timeout?: number       // seconds without a reaction before the card closes itself
+  timeout?: number,      // seconds without a reaction before the card closes itself
+  actions?: Array<{ id?: string, label: string, variant?: 'default' | 'primary' | 'danger' }>,
+  questions?: Array<{ id?: string, prompt: string, options: Array<{ id?: string, label: string }> }>
 )
 ```
 
@@ -28,6 +30,8 @@ Session that raised it: title and id are snapshotted at creation time.
 | Drag the card to the left (past ~70 px) | Removes it and records `dismiss` |
 | Right-click the card | Opens a multi-line reply box: Enter sends, Shift+Enter breaks the line, Esc cancels; the text is recorded as `reply` |
 | ✕ button / Backspace | Same as a left swipe |
+| Click a custom button (`actions`) | Removes the card and records `button` with that button's id and label |
+| Pick one option per question and press Submit (`questions`) | Removes the card and records `answered` with every question and the chosen label |
 | `timeout` elapses first | The card closes itself and records `timeout` (the user did not react in time) |
 
 A notice with a `timeout` also draws a countdown at the card's bottom: a
@@ -49,12 +53,50 @@ originating Session:
 - `dismiss` says the user may not have read the notice, so its content is
   unread and should not be assumed acted upon;
 - `reply` quotes the user's own text verbatim, marked as data;
+- `button` names the clicked button's id and label;
+- `answered` lists every question and the option the user chose;
 - `timeout` says the user did not react within the requested seconds, so the
   notice closed itself and may never have been read.
 
 Dismissing or opening never wakes an idle Session: the message is injected into
-its next admitted step. A reply is real user input, so a live Session receives
-it as a follow-up and an unloaded Session is resumed to receive it.
+its next admitted step. A reply, a button click and submitted answers are real
+user input, so a live Session receives them as a follow-up and an unloaded
+Session is resumed to receive them.
+
+## Plugin API
+
+Other plugins get the Host service through Cordis (`inject: ['notice']`):
+
+```js
+const { id, result } = ctx.notice.create({
+  notice: 'Deployment finished.',
+  title: 'Deploy',
+  color: 'SUCCESS',
+  timeout: 60,
+  sessionId: agent.id,          // optional: reactions are recorded in this Session
+  actions: [{ id: 'log', label: 'Open log', variant: 'primary' }],
+  questions: [{ prompt: 'Redeploy?', options: [{ label: 'Yes' }, { label: 'No' }] }],
+})
+const outcome = await result
+```
+
+`create` validates and stores the notice synchronously, then returns
+`{ id, result }`. `result` settles exactly once with
+`{ noticeId, action, … }`:
+
+| `action` | Extra fields |
+|---|---|
+| `button` | `buttonId`, `label` |
+| `answered` | `answers: [{ questionId, prompt, optionId, label }]` |
+| `opened`, `dismissed` | — |
+| `reply` | `text` |
+| `timeout` | `timeoutSeconds` |
+| `cancelled` | `reason`: `dismissed-by-caller`, `evicted`, `disposed` |
+
+`ctx.notice.list()` returns the unresolved notices (newest first), and
+`ctx.notice.dismiss(id)` removes one without a user reaction, resolving its
+result as `cancelled`. Omitting `sessionId` keeps the card and the promise but
+records nothing in a Session. Invalid options throw synchronously.
 
 ## Limits
 
@@ -88,8 +130,8 @@ is needed.
 
 | File | Role |
 |---|---|
-| `index.js` | Host: `notice` tool, notice store, `/dsh-notice/state`, `/dsh-notice/action`, `/dsh-notice/events`, context injection |
-| `client.js` | Client: `shell.overlay` card stack, click/drag/reply interactions |
+| `index.js` | Host: `notice` tool, notice store, `ctx.notice` service, `/dsh-notice/state`, `/dsh-notice/action`, `/dsh-notice/events`, context injection |
+| `client.js` | Client: `shell.overlay` card stack, click/drag/reply/buttons/choices interactions |
 | `cordis.patch.yml` | Inserts the `notice` row |
 | `locale/*.json` | Plugin Manager title and description |
 | `icon.svg` | Plugin icon |

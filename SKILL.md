@@ -39,6 +39,17 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
 - With `timeout: 5`, leave the card alone: a centred progress bar and seconds
   label count down, the card disappears near the deadline, and the Session
   receives a `timeout` note (not `dismissed`).
+- With `actions: [{ label: "Confirm" }]`, clicking the button removes the card
+  and the Session receives a `button` note carrying the button id and label.
+- With `questions`, picking one option per question enables **Submit answers**;
+  submitting records an `answered` note listing each question and choice.
 - With `timeout: 10`, dismiss the card immediately: the Session receives
   `dismissed` and no `timeout` note arrives later.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.
+
+## Plugin API
+
+Another plugin can create the same cards and await the outcome through the Host
+service: `inject: ['notice']`, then
+`const { id, result } = ctx.notice.create({ notice, title, color, timeout, actions, questions, sessionId })`
+and `await result`. See the package README for the outcome fields.

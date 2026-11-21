@@ -40,6 +40,12 @@ const MAX_REPLY = 4000
 const MAX_DESCRIPTION = 500
 /** Longest accepted auto-close delay, in seconds (7 days). */
 const MAX_TIMEOUT = 604800
+/** Choice limits: buttons on one card, questions on one card, options per question. */
+const MAX_ACTIONS = 4
+const MAX_QUESTIONS = 4
+const MAX_OPTIONS = 8
+const MAX_LABEL = 80
+const MAX_PROMPT = 300
 /** Body bytes embedded in one Session message. */
 const QUOTED_BODY = 800
 /** Comment cadence that keeps an idle proxy from dropping the stream. */
@@ -50,7 +56,7 @@ const MAX_REQUEST_BYTES = 65536
 /** Accent presets. The Client resolves each to a theme token. */
 const TONES = new Set(['INFO', 'SUCCESS', 'WARN', 'ERROR'])
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
-const ACTIONS = new Set(['open', 'dismiss', 'reply'])
+const ACTIONS = new Set(['open', 'dismiss', 'reply', 'action', 'answer'])
 
 /** One model-facing text block. */
 function textBlock(text) {
@@ -95,6 +101,129 @@ function cleanColor(value) {
   const upper = text.toUpperCase()
   if (TONES.has(upper)) return upper
   return HEX_COLOR.test(text) ? text : ''
+}
+
+/**
+ * Normalize the optional button list.
+ *
+ * @param {unknown} raw - model-supplied buttons.
+ * @returns {Array<{id: string, label: string, variant: string}>} normalized buttons.
+ */
+function cleanActions(raw) {
+  if (!Array.isArray(raw)) return []
+  const actions = []
+  for (const [index, item] of raw.entries()) {
+    if (item === null || typeof item !== 'object') continue
+    const value = /** @type {Record<string, unknown>} */ (item)
+    const label = cleanText(value.label, MAX_LABEL)
+    if (label === '') continue
+    const id = cleanText(value.id, 64) || `action-${String(index + 1)}`
+    const variant = value.variant === 'primary' || value.variant === 'danger' ? value.variant : 'default'
+    actions.push({ id, label, variant })
+    if (actions.length >= MAX_ACTIONS) break
+  }
+  return actions
+}
+
+/**
+ * Normalize the optional question list. A question without options is dropped.
+ *
+ * @param {unknown} raw - model-supplied questions.
+ * @returns {Array<{id: string, prompt: string, options: Array<{id: string, label: string}>}>} normalized questions.
+ */
+function cleanQuestions(raw) {
+  if (!Array.isArray(raw)) return []
+  const questions = []
+  for (const [index, item] of raw.entries()) {
+    if (item === null || typeof item !== 'object') continue
+    const value = /** @type {Record<string, unknown>} */ (item)
+    const prompt = cleanText(value.prompt, MAX_PROMPT)
+    if (prompt === '') continue
+    const id = cleanText(value.id, 64) || `q${String(index + 1)}`
+    const options = []
+    if (Array.isArray(value.options)) {
+      for (const [optionIndex, option] of value.options.entries()) {
+        if (option === null || typeof option !== 'object') continue
+        const label = cleanText(option.label, MAX_LABEL)
+        if (label === '') continue
+        options.push({
+          id: cleanText(option.id, 64) || `option-${String(optionIndex + 1)}`,
+          label,
+        })
+        if (options.length >= MAX_OPTIONS) break
+      }
+    }
+    if (options.length === 0) continue
+    questions.push({ id, prompt, options })
+    if (questions.length >= MAX_QUESTIONS) break
+  }
+  return questions
+}
+
+/**
+ * Summarize the controls a notice offered, for the timeout record.
+ *
+ * @param {object} notice - the notice record.
+ * @returns {string} one line per offered control, or an empty string.
+ */
+function choicesDigest(notice) {
+  const lines = []
+  if (notice.actions.length > 0) {
+    lines.push(`Buttons: ${notice.actions.map((action) => `"${action.label}"`).join(', ')}`)
+  }
+  for (const question of notice.questions) {
+    lines.push(`Question: ${question.prompt}`)
+    lines.push(`Options: ${question.options.map((option) => `"${option.label}"`).join(', ')}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Render the context left by a button click.
+ *
+ * @param {object} notice - the notice record.
+ * @param {{id: string, label: string}} action - the clicked button.
+ * @returns {string} message text.
+ */
+function buttonMessage(notice, action) {
+  return [
+    `<notice_event action="button" notice_id="${notice.id}" button_id="${action.id}">`,
+    `The user clicked the "${action.label}" button on the notice titled "${notice.title}".`,
+    'The notice said:',
+    '<notice_body>',
+    clip(notice.notice, QUOTED_BODY),
+    '</notice_body>',
+    'Take this click as the user\'s response to that notice. It does not widen any approval or permission beyond what the button asked for.',
+    '</notice_event>',
+  ].join('\n')
+}
+
+/**
+ * Render the context left by submitted question answers.
+ *
+ * @param {object} notice - the notice record.
+ * @param {Array<{prompt: string, label: string}>} answers - one answer per question.
+ * @returns {string} message text.
+ */
+function answeredMessage(notice, answers) {
+  const lines = [
+    `<notice_event action="answered" notice_id="${notice.id}">`,
+    `The user answered the notice titled "${notice.title}" from the notice card.`,
+    'The notice said:',
+    '<notice_body>',
+    clip(notice.notice, QUOTED_BODY),
+    '</notice_body>',
+    'Answers, verbatim:',
+    '<answers>',
+  ]
+  for (const answer of answers) {
+    lines.push(`- ${answer.prompt}`)
+    lines.push(`  ${answer.label}`)
+  }
+  lines.push('</answers>')
+  lines.push('Take these answers as the user\'s response to the notice. They do not widen any approval or permission beyond what the notice asked for.')
+  lines.push('</notice_event>')
+  return lines.join('\n')
 }
 
 /** Render one JSON response. */
@@ -234,6 +363,7 @@ function replyMessage(notice, reply) {
  * @returns {string} message text.
  */
 function timeoutMessage(notice) {
+  const digest = choicesDigest(notice)
   return [
     `<notice_event action="timeout" notice_id="${notice.id}" timeout_seconds="${String(notice.timeout)}">`,
     `The notice titled "${notice.title}" was not opened, dismissed, or replied to within ${String(notice.timeout)} seconds, so it closed itself as timed out.`,
@@ -241,6 +371,7 @@ function timeoutMessage(notice) {
     '<notice_body>',
     clip(notice.notice, QUOTED_BODY),
     '</notice_body>',
+    ...(digest === '' ? [] : ['The notice offered these controls:', '<choices>', digest, '</choices>']),
     'The user may not have seen it. Do not treat it as read or acted upon; if it still matters, surface it again or restate it in your next reply.',
     '</notice_event>',
   ].join('\n')
@@ -309,6 +440,8 @@ export function apply(ctx) {
       sessionTitle: notice.sessionTitle,
       timeout: notice.timeout,
       expiresAt: notice.timeout > 0 ? notice.ts + notice.timeout * 1000 : 0,
+      actions: notice.actions,
+      questions: notice.questions,
     }))
     return rows
   }
@@ -405,6 +538,48 @@ export function apply(ctx) {
     timers.delete(id)
   }
 
+  /** Allocate the next notice id. */
+  function nextNoticeId() {
+    sequence += 1
+    return `notice-${String(sequence)}`
+  }
+
+  /**
+   * Resolve the promise the plugin API attached to a notice, exactly once.
+   *
+   * @param {object} notice - the notice record.
+   * @param {object} outcome - outcome fields merged with `noticeId`.
+   */
+  function settle(notice, outcome) {
+    if (typeof notice.resolve !== 'function') return
+    const resolve = notice.resolve
+    notice.resolve = undefined
+    resolve({ noticeId: notice.id, ...outcome })
+  }
+
+  /**
+   * Store one notice: enforce the cap, arm its timeout, and publish it.
+   *
+   * @param {object} record - a fully normalized notice record.
+   */
+  function addNotice(record) {
+    notices.set(record.id, record)
+    while (notices.size > MAX_NOTICES) {
+      const oldest = notices.keys().next()
+      if (oldest.done === true) break
+      const evicted = notices.get(oldest.value)
+      notices.delete(oldest.value)
+      clearTimer(oldest.value)
+      if (evicted !== undefined) settle(evicted, { action: 'cancelled', reason: 'evicted' })
+    }
+    if (record.timeout > 0) {
+      const timer = setTimeout(() => expire(record.id), record.timeout * 1000)
+      timer.unref?.()
+      timers.set(record.id, timer)
+    }
+    broadcast()
+  }
+
   /**
    * Close one notice because its timeout elapsed, and record the outcome.
    *
@@ -419,6 +594,7 @@ export function apply(ctx) {
     timers.delete(id)
     notices.delete(id)
     broadcast()
+    settle(notice, { action: 'timeout', timeoutSeconds: notice.timeout })
     void deliver(notice.sessionId, timeoutMessage(notice), false)
   }
 
@@ -437,19 +613,55 @@ export function apply(ctx) {
     if (notice === undefined) return { ok: false, error: 'This notice is already resolved.' }
 
     let reply
+    let chosenAction
+    let answers
     if (action === 'reply') {
       reply = cleanText(payload.text, MAX_REPLY)
       if (reply === '') return { ok: false, error: 'A reply needs some text.' }
+    } else if (action === 'action') {
+      const actionId = cleanText(payload.actionId, 64)
+      chosenAction = notice.actions.find((candidate) => candidate.id === actionId)
+      if (chosenAction === undefined) return { ok: false, error: 'This notice has no such button.' }
+    } else if (action === 'answer') {
+      if (!Array.isArray(payload.answers)) return { ok: false, error: '`answers` must be an array.' }
+      if (notice.questions.length === 0) return { ok: false, error: 'This notice has no questions.' }
+      answers = []
+      for (const question of notice.questions) {
+        const given = payload.answers.find((item) => item !== null && typeof item === 'object'
+          && cleanText(item.questionId, 64) === question.id)
+        if (given === undefined) return { ok: false, error: 'Every question needs an answer.' }
+        const optionId = cleanText(given.optionId, 64)
+        const option = question.options.find((candidate) => candidate.id === optionId)
+        if (option === undefined) return { ok: false, error: `Unknown option for question ${question.id}.` }
+        answers.push({ questionId: question.id, prompt: question.prompt, optionId: option.id, label: option.label })
+      }
     }
 
     notices.delete(id)
     clearTimer(id)
     broadcast()
 
+    settle(notice, action === 'reply'
+      ? { action: 'reply', text: reply }
+      : action === 'open'
+        ? { action: 'opened' }
+        : action === 'action'
+          ? { action: 'button', buttonId: chosenAction.id, label: chosenAction.label }
+          : action === 'answer'
+            ? { action: 'answered', answers }
+            : { action: 'dismissed' })
+
     const text = action === 'reply'
       ? replyMessage(notice, reply)
-      : action === 'open' ? openMessage(notice) : dismissMessage(notice)
-    const delivery = await deliver(notice.sessionId, text, action === 'reply')
+      : action === 'open'
+        ? openMessage(notice)
+        : action === 'action'
+          ? buttonMessage(notice, chosenAction)
+          : action === 'answer'
+            ? answeredMessage(notice, answers)
+            : dismissMessage(notice)
+    const wakes = action === 'reply' || action === 'action' || action === 'answer'
+    const delivery = await deliver(notice.sessionId, text, wakes)
     return { ok: true, action, sessionId: notice.sessionId, delivered: delivery.delivered }
   }
 
@@ -555,6 +767,7 @@ export function apply(ctx) {
       }
     }
     subscribers.clear()
+    for (const notice of notices.values()) settle(notice, { action: 'cancelled', reason: 'disposed' })
     notices.clear()
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
@@ -567,6 +780,8 @@ export function apply(ctx) {
   ctx.tools.register({
     name: 'notice',
     description: `Show a notice card in the top-left corner of the conversation window in the DSH Web UI. The card names the Session that raised it (id and title) and stays until the user acts: clicking it jumps to that Session, dragging it left dismisses it, right-clicking opens a reply box. Each reaction is recorded in that same Session as context, so you learn whether the user opened, ignored, or answered the notice.
+
+Add \`actions\` for a few labelled buttons, or \`questions\` for one-option-per-question choices: clicking a button or submitting answers closes the notice, records the user's response, and wakes this Session so you can continue with it.
 
 The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. With \`timeout\`, an untouched card closes itself after that many seconds and records a timeout result in the same Session, so you can tell "no reaction" apart from "ignored".`,
     parameters: {
@@ -596,6 +811,49 @@ The call returns as soon as the notice is stored; it does not wait for the user.
           maximum: MAX_TIMEOUT,
           description: `Auto-close the notice after this many seconds without a user reaction (0 or omitted = never, max ${String(MAX_TIMEOUT)}). On expiry the card disappears and a timeout result is recorded in this Session.`,
         },
+        actions: {
+          type: 'array',
+          maxItems: MAX_ACTIONS,
+          description: `Custom buttons at the bottom of the card (up to ${String(MAX_ACTIONS)}). Clicking one closes the notice, records the click as the user's response, and wakes this Session.`,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['label'],
+            properties: {
+              id: { type: 'string', description: 'Stable id reported back as `button_id`; defaults to action-1, action-2, …' },
+              label: { type: 'string', description: 'Visible button text, up to 80 characters.' },
+              variant: { type: 'string', enum: ['default', 'primary', 'danger'], description: 'Button weight; defaults to `default`.' },
+            },
+          },
+        },
+        questions: {
+          type: 'array',
+          maxItems: MAX_QUESTIONS,
+          description: `Multiple-choice questions on the card (up to ${String(MAX_QUESTIONS)}, ${String(MAX_OPTIONS)} options each). The user picks one option per question and submits; the answers close the notice, are recorded as the user's response, and wake this Session.`,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['prompt', 'options'],
+            properties: {
+              id: { type: 'string', description: 'Stable id; defaults to q1, q2, …' },
+              prompt: { type: 'string', description: 'Question text, up to 300 characters.' },
+              options: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MAX_OPTIONS,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['label'],
+                  properties: {
+                    id: { type: 'string', description: 'Stable id; defaults to option-1, option-2, …' },
+                    label: { type: 'string', description: 'Visible option text, up to 80 characters.' },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     },
     output: {
@@ -612,7 +870,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
           timeoutSeconds: { type: 'integer' },
         },
       },
-      render: (_args, value) => {
+      render: (args, value) => {
         const session = value.sessionTitle === ''
           ? value.sessionId
           : `"${value.sessionTitle}" (${value.sessionId})`
@@ -622,7 +880,13 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         const autoClose = value.timeoutSeconds > 0
           ? `\nIt closes itself and records a timeout if the user does not act within ${String(value.timeoutSeconds)} s.`
           : ''
-        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.${autoClose}`)
+        const offered = []
+        if (Array.isArray(args?.actions) && args.actions.length > 0) offered.push(`${String(args.actions.length)} button(s)`)
+        if (Array.isArray(args?.questions) && args.questions.length > 0) offered.push(`${String(args.questions.length)} question(s)`)
+        const controls = offered.length === 0
+          ? ''
+          : `\nIt offers ${offered.join(' and ')}; a click or the submitted answers are recorded as the user's response and wake this Session.`
+        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.${controls}${autoClose}`)
       },
     },
     isConcurrencySafe: () => true,
@@ -648,11 +912,18 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       const title = cleanText(args?.title, MAX_TITLE)
       const rawTimeout = typeof args?.timeout === 'number' && Number.isFinite(args.timeout) ? Math.round(args.timeout) : 0
       const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
+      const actions = cleanActions(args?.actions)
+      if (Array.isArray(args?.actions) && args.actions.length > 0 && actions.length === 0) {
+        throw new Error('`actions` needs at least one button with a non-empty label.')
+      }
+      const questions = cleanQuestions(args?.questions)
+      if (Array.isArray(args?.questions) && args.questions.length > 0 && questions.length === 0) {
+        throw new Error('`questions` needs at least one question with a prompt and one labelled option.')
+      }
       const sessionTitle = await titleOf(sessionId, exec.signal)
 
-      sequence += 1
       const record = {
-        id: `notice-${String(sequence)}`,
+        id: nextNoticeId(),
         seq: sequence,
         ts: Date.now(),
         title,
@@ -661,20 +932,10 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         sessionId,
         sessionTitle,
         timeout,
+        actions,
+        questions,
       }
-      notices.set(record.id, record)
-      while (notices.size > MAX_NOTICES) {
-        const oldest = notices.keys().next()
-        if (oldest.done === true) break
-        notices.delete(oldest.value)
-        clearTimer(oldest.value)
-      }
-      if (timeout > 0) {
-        const timer = setTimeout(() => expire(record.id), timeout * 1000)
-        timer.unref?.()
-        timers.set(record.id, timer)
-      }
-      broadcast()
+      addNotice(record)
 
       const pages = pageCount()
       return {
@@ -685,6 +946,103 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         delivered: pages > 0,
         timeoutSeconds: timeout,
       }
+    },
+  })
+
+  /* ------------------------------------------------------------------ */
+  /* Plugin interface                                                    */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Create a notice from another plugin and wait for its outcome.
+   *
+   * The returned `result` promise settles exactly once with
+   * `{ action: 'button' | 'answered' | 'opened' | 'dismissed' | 'reply' | 'timeout' | 'cancelled' }`
+   * plus `noticeId` and the action-specific fields. Pass `sessionId` to have
+   * reactions recorded in that Session like the `notice` tool does; without it
+   * the notice is still shown and the promise still resolves.
+   *
+   * @param {object} options - notice content and behaviour.
+   * @param {string} options.notice - card body (required).
+   * @param {string} [options.title] - card title.
+   * @param {string} [options.color] - INFO | SUCCESS | WARN | ERROR | #rrggbb.
+   * @param {number} [options.timeout] - seconds before it closes itself.
+   * @param {Array<object>} [options.actions] - custom buttons.
+   * @param {Array<object>} [options.questions] - one-option-per-question choices.
+   * @param {string} [options.sessionId] - Session that reactions are recorded in.
+   * @param {string} [options.sessionTitle] - display title for that Session.
+   * @param {string} [options.source] - caller label kept on the record.
+   * @returns {{ id: string, result: Promise<object> }} handle; `result` resolves once.
+   */
+  function createNotice(options) {
+    const value = options ?? {}
+    const body = cleanText(value.notice, MAX_BODY)
+    if (body === '') throw new Error('notice.create: `notice` must be a non-empty string.')
+    const title = cleanText(value.title, MAX_TITLE)
+    const rawColor = typeof value.color === 'string' ? value.color.trim() : ''
+    const color = rawColor === '' ? 'INFO' : cleanColor(rawColor)
+    if (color === '') throw new Error('notice.create: `color` must be a preset or a hex colour.')
+    const rawTimeout = typeof value.timeout === 'number' && Number.isFinite(value.timeout) ? Math.round(value.timeout) : 0
+    const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
+    const actions = cleanActions(value.actions)
+    if (Array.isArray(value.actions) && value.actions.length > 0 && actions.length === 0) {
+      throw new Error('notice.create: `actions` needs at least one button with a non-empty label.')
+    }
+    const questions = cleanQuestions(value.questions)
+    if (Array.isArray(value.questions) && value.questions.length > 0 && questions.length === 0) {
+      throw new Error('notice.create: `questions` needs at least one question with a prompt and one labelled option.')
+    }
+    const sessionId = typeof value.sessionId === 'string' ? value.sessionId.trim() : ''
+    const sessionTitle = cleanText(value.sessionTitle, MAX_TITLE)
+
+    let resolve
+    const result = new Promise((settleResult) => { resolve = settleResult })
+    const record = {
+      id: nextNoticeId(),
+      seq: sequence,
+      ts: Date.now(),
+      title,
+      notice: body,
+      color,
+      sessionId,
+      sessionTitle,
+      timeout,
+      actions,
+      questions,
+      resolve,
+      source: cleanText(value.source, 80),
+    }
+    addNotice(record)
+    if (sessionId !== '' && sessionTitle === '') {
+      void titleOf(sessionId).then((resolved) => {
+        if (resolved === '') return
+        const live = notices.get(record.id)
+        if (live === undefined) return
+        live.sessionTitle = resolved
+        broadcast()
+      })
+    }
+    return { id: record.id, result }
+  }
+
+  ctx.provide('notice', {
+    create: createNotice,
+    /** The unresolved notices, newest first. */
+    list: () => listNotices(),
+    /**
+     * Remove a notice without a user reaction.
+     *
+     * @param {string} id - notice id.
+     * @returns {boolean} whether it was still unresolved.
+     */
+    dismiss(id) {
+      const notice = notices.get(cleanText(id, 64))
+      if (notice === undefined) return false
+      notices.delete(notice.id)
+      clearTimer(notice.id)
+      broadcast()
+      settle(notice, { action: 'cancelled', reason: 'dismissed-by-caller' })
+      return true
     },
   })
 }

@@ -49,6 +49,7 @@ window.__ModuleLoader__.load({
       delete: 'Dismiss',
       timeoutProgress: 'Time left before this notice closes',
       secondsSuffix: 's',
+      sendAnswers: 'Submit answers',
     }
     const ZH = {
       defaultTitle: '通知',
@@ -65,6 +66,7 @@ window.__ModuleLoader__.load({
       delete: '忽略',
       timeoutProgress: '距离自动关闭的剩余时间',
       secondsSuffix: ' 秒',
+      sendAnswers: '提交答案',
     }
 
     /**
@@ -147,6 +149,32 @@ window.__ModuleLoader__.load({
         sessionTitle: typeof value.sessionTitle === 'string' ? value.sessionTitle : '',
         timeout: typeof value.timeout === 'number' ? value.timeout : 0,
         expiresAt: typeof value.expiresAt === 'number' ? value.expiresAt : 0,
+        actions: Array.isArray(value.actions)
+          ? value.actions
+            .filter((action) => action !== null && typeof action === 'object' && typeof action.label === 'string' && action.label !== '')
+            .map((action, index) => ({
+              id: typeof action.id === 'string' && action.id !== '' ? action.id : `action-${String(index + 1)}`,
+              label: action.label,
+              variant: action.variant === 'primary' || action.variant === 'danger' ? action.variant : 'default',
+            }))
+          : [],
+        questions: Array.isArray(value.questions)
+          ? value.questions
+            .filter((question) => question !== null && typeof question === 'object' && typeof question.prompt === 'string')
+            .map((question, index) => ({
+              id: typeof question.id === 'string' && question.id !== '' ? question.id : `q${String(index + 1)}`,
+              prompt: question.prompt,
+              options: Array.isArray(question.options)
+                ? question.options
+                  .filter((option) => option !== null && typeof option === 'object' && typeof option.label === 'string' && option.label !== '')
+                  .map((option, optionIndex) => ({
+                    id: typeof option.id === 'string' && option.id !== '' ? option.id : `option-${String(optionIndex + 1)}`,
+                    label: option.label,
+                  }))
+                : [],
+            }))
+            .filter((question) => question.options.length > 0)
+          : [],
       }
     }
 
@@ -320,6 +348,11 @@ body[data-ds-dark-theme] .dsh-notice-card {
   background: var(--dsw-alias-state-business-primary, #2f7fd1);
   color: var(--dsw-alias-bg-base, #fff);
 }
+.dsh-notice-button-danger {
+  border: 1px solid var(--dsw-alias-state-error-primary, #d24b4b);
+  background: var(--dsw-alias-state-error-primary, #d24b4b);
+  color: var(--dsw-static-neutral-00, #ffffff);
+}
 @media (prefers-reduced-motion: reduce) {
   .dsh-notice-card { animation: none !important; }
   .dsh-notice-slot { transition: none !important; }
@@ -360,9 +393,10 @@ body[data-ds-dark-theme] .dsh-notice-card {
      * @param {object} props - card props supplied by the layer.
      * @returns {object} React element.
      */
-    function NoticeCard({ card, t, onOpen, onDismiss, onReply, onToggleReply, onDraft, openSession }) {
+    function NoticeCard({ card, t, onOpen, onDismiss, onReply, onToggleReply, onDraft, onAction, onAnswer, openSession }) {
       const [offset, setOffset] = useState(0)
       const [dragging, setDragging] = useState(false)
+      const [answers, setAnswers] = useState({})
       const drag = useRef(null)
       const suppressClickUntil = useRef(0)
       const replyRef = useRef(null)
@@ -389,6 +423,17 @@ body[data-ds-dark-theme] .dsh-notice-card {
 
       const secondsLeft = Math.ceil(remainingMs / 1000)
       const progress = timed && totalMs > 0 ? remainingMs / totalMs : 0
+      const allAnswered = notice.questions.every((question) => answers[question.id] !== undefined)
+
+      /** Send one answer per question and close the card. */
+      const submitAnswers = () => {
+        if (!allAnswered || card.busy) return
+        const submitted = notice.questions.map((question) => ({
+          questionId: question.id,
+          optionId: answers[question.id],
+        }))
+        onAnswer(card, submitted)
+      }
 
       useEffect(() => {
         if (!card.replyOpen) return undefined
@@ -462,7 +507,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
       }
 
       const onKeyDown = (event) => {
-        if (card.replyOpen) return
+        if (card.replyOpen || isControl(event.target)) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           openSession(notice.sessionId)
@@ -586,6 +631,97 @@ body[data-ds-dark-theme] .dsh-notice-card {
           },
           notice.text,
         ),
+        notice.questions.length > 0
+          ? h(
+              'div',
+              {
+                style: {
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  paddingTop: 1,
+                  maxHeight: '38vh',
+                  overflowY: 'auto',
+                },
+                onClick: (event) => event.stopPropagation(),
+                onPointerDown: (event) => event.stopPropagation(),
+              },
+              notice.questions.map((question) => h(
+                'div',
+                { key: question.id, style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+                h('div', {
+                  style: { fontSize: 12.5, fontWeight: 600, lineHeight: 1.45, overflowWrap: 'anywhere' },
+                }, question.prompt),
+                h(
+                  'div',
+                  { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
+                  question.options.map((option) => {
+                    const picked = answers[question.id] === option.id
+                    return h('button', {
+                      key: option.id,
+                      type: 'button',
+                      'aria-pressed': picked,
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        setAnswers((current) => ({ ...current, [question.id]: option.id }))
+                      },
+                      style: {
+                        font: 'inherit',
+                        fontSize: 11.5,
+                        lineHeight: '18px',
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                        cursor: 'pointer',
+                        border: `1px solid ${picked ? accent : 'var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3))'}`,
+                        background: picked
+                          ? `color-mix(in srgb, ${accent} 16%, var(--dsw-specific-menu, #ffffff))`
+                          : 'transparent',
+                        color: 'var(--dsw-alias-label-primary, #1f1f1f)',
+                        fontWeight: picked ? 600 : 400,
+                      },
+                    }, picked ? `✓ ${option.label}` : option.label)
+                  }),
+                ),
+              )),
+              h(
+                'div',
+                { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: 1 } },
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-notice-button dsh-notice-button-primary',
+                  'aria-disabled': !allAnswered || card.busy ? 'true' : 'false',
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    submitAnswers()
+                  },
+                }, t('sendAnswers')),
+              ),
+            )
+          : null,
+        notice.actions.length > 0
+          ? h(
+              'div',
+              {
+                style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, paddingTop: 1 },
+                onClick: (event) => event.stopPropagation(),
+                onPointerDown: (event) => event.stopPropagation(),
+              },
+              notice.actions.map((action) => h('button', {
+                key: action.id,
+                type: 'button',
+                className: `dsh-notice-button ${action.variant === 'primary'
+                  ? 'dsh-notice-button-primary'
+                  : action.variant === 'danger'
+                    ? 'dsh-notice-button-danger'
+                    : 'dsh-notice-button-secondary'}`,
+                'aria-disabled': card.busy ? 'true' : 'false',
+                onClick: (event) => {
+                  event.stopPropagation()
+                  if (!card.busy) onAction(card, action)
+                },
+              }, action.label)),
+            )
+          : null,
         card.replyOpen
           ? h(
               'div',
@@ -917,6 +1053,16 @@ body[data-ds-dark-theme] .dsh-notice-card {
         void post({ id: card.id, action: 'dismiss' }).catch(() => {})
       }, [post, retire])
 
+      const chooseAction = useCallback((card, action) => {
+        retire(card.id)
+        void post({ id: card.id, action: 'action', actionId: action.id }).catch(() => {})
+      }, [post, retire])
+
+      const answer = useCallback((card, answers) => {
+        retire(card.id)
+        void post({ id: card.id, action: 'answer', answers }).catch(() => {})
+      }, [post, retire])
+
       const toggleReply = useCallback((card) => {
         update(card.id, { replyOpen: !card.replyOpen, error: '' })
       }, [update])
@@ -973,6 +1119,8 @@ body[data-ds-dark-theme] .dsh-notice-card {
                 onDismiss: dismiss,
                 onReply: reply,
                 onToggleReply: toggleReply,
+                onAction: chooseAction,
+                onAnswer: answer,
                 onDraft: (current, value) => update(current.id, { draft: value }),
               }),
             ),
