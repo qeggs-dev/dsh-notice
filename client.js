@@ -928,7 +928,19 @@ body[data-ds-dark-theme] .dsh-notice-card {
       }, [])
 
       /** Reconcile the Host's list, keeping per-card UI state for surviving ids. */
-      const apply = useCallback((list) => {
+      const lastOpenSeq = useRef(0)
+      const apply = useCallback((payload) => {
+        const list = Array.isArray(payload?.notices) ? payload.notices : []
+        // `operation_notice` can ask the page to jump; ignore a stale request
+        // so a page opened long afterwards does not navigate on its own.
+        const request = payload?.openRequest
+        if (request !== null && typeof request === 'object'
+          && typeof request.seq === 'number' && request.seq > lastOpenSeq.current) {
+          lastOpenSeq.current = request.seq
+          if (typeof request.ts !== 'number' || Date.now() - request.ts < 10000) {
+            openSession(typeof request.sessionId === 'string' ? request.sessionId : '')
+          }
+        }
         setCards((previous) => {
           const previousById = new Map(previous.map((card) => [card.id, card]))
           const next = []
@@ -956,7 +968,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
           }
           return next
         })
-      }, [])
+      }, [openSession])
 
       useEffect(() => {
         let disposed = false
@@ -969,7 +981,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
             const response = await fetch(STATE_PATH, { cache: 'no-store', credentials: 'include' })
             if (!response.ok) return
             const payload = await response.json()
-            if (!disposed) apply(Array.isArray(payload?.notices) ? payload.notices : [])
+            if (!disposed) apply(payload)
           } catch {
             // Host not up yet or page shutting down; the next tick retries.
           }
@@ -986,7 +998,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
             stream.onmessage = (event) => {
               try {
                 const payload = JSON.parse(event.data)
-                apply(Array.isArray(payload?.notices) ? payload.notices : [])
+                apply(payload)
               } catch {
                 // A malformed frame is not fatal for the stream.
               }

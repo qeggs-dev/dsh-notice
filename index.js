@@ -104,6 +104,22 @@ function cleanColor(value) {
 }
 
 /**
+ * Require the standard `description` purpose argument.
+ *
+ * @param {unknown} args - tool arguments.
+ * @returns {string} the trimmed purpose.
+ * @throws when it is missing, empty, or too long.
+ */
+function requirePurpose(args) {
+  const description = typeof args?.description === 'string' ? args.description.trim() : ''
+  if (description === '') throw new Error('`description` is required: state the purpose of this call.')
+  if (description.length > MAX_DESCRIPTION) {
+    throw new Error(`\`description\` is ${String(description.length)} characters; the limit is ${String(MAX_DESCRIPTION)}.`)
+  }
+  return description
+}
+
+/**
  * Normalize the optional button list.
  *
  * @param {unknown} raw - model-supplied buttons.
@@ -393,6 +409,14 @@ export function apply(ctx) {
   let sequence = 0
   /** Last time a page asked for the list; polling is a live page too. */
   let lastStateAt = 0
+  /** Latest Host-side navigation request for the Client, and its sequence. */
+  let openRequest = null
+  let openSeq = 0
+
+  /** The payload every page reconciles from: notices plus the last open request. */
+  function statePayload() {
+    return { notices: listNotices(), openRequest }
+  }
 
   /**
    * How many pages can currently show a notice.
@@ -417,7 +441,7 @@ export function apply(ctx) {
    */
   function broadcast() {
     if (subscribers.size === 0) return
-    const frame = `data: ${JSON.stringify({ notices: listNotices() })}\n\n`
+    const frame = `data: ${JSON.stringify(statePayload())}\n\n`
     for (const response of [...subscribers]) {
       try {
         response.write(frame)
@@ -480,6 +504,41 @@ export function apply(ctx) {
       // A missing title is not an error.
     }
     return ''
+  }
+
+  /**
+   * Session ids that share one notice list: the caller, its tree root, and
+   * every descendant of that root. Without the subagents service the scope is
+   * just the caller.
+   *
+   * @param {{id: string}} agent - the exact calling Agent.
+   * @returns {Promise<Set<string>>} session ids in the shared scope.
+   */
+  async function treeSessionIds(agent) {
+    const ids = new Set([agent.id])
+    const subagents = ctx.get('subagents')
+    if (subagents === undefined) return ids
+    try {
+      const root = subagents.rootOf(agent)
+      if (root !== undefined && root !== null) {
+        ids.add(root.id)
+        const rows = await subagents.listDescendants(root.id)
+        for (const row of rows) if (typeof row?.id === 'string') ids.add(row.id)
+      }
+    } catch {
+      // Fall back to the caller's own Session.
+    }
+    return ids
+  }
+
+  /**
+   * The unresolved notices in one shared scope, newest first.
+   *
+   * @param {Set<string>} ids - session ids in the scope.
+   * @returns {Array<object>} public notice rows.
+   */
+  function sharedNotices(ids) {
+    return listNotices().filter((notice) => ids.has(notice.sessionId))
   }
 
   /**
@@ -683,7 +742,7 @@ export function apply(ctx) {
         return
       }
       lastStateAt = Date.now()
-      sendJson(res, 200, { notices: listNotices() })
+      sendJson(res, 200, statePayload())
     },
   }), 'notice: state')
 
@@ -737,7 +796,7 @@ export function apply(ctx) {
         'x-accel-buffering': 'no',
       })
       res.write('retry: 2000\n\n')
-      res.write(`data: ${JSON.stringify({ notices: listNotices() })}\n\n`)
+      res.write(`data: ${JSON.stringify(statePayload())}\n\n`)
       subscribers.add(res)
       const heartbeat = setInterval(() => {
         try {
@@ -945,6 +1004,240 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         pages,
         delivered: pages > 0,
         timeoutSeconds: timeout,
+      }
+    },
+  })
+
+  /* ------------------------------------------------------------------ */
+  /* Inspection and control tools                                        */
+  /* ------------------------------------------------------------------ */
+
+  ctx.tools.register({
+    name: 'lst_notice',
+    description: `List every unresolved notice raised by this Session or by any Session in its subagent tree. A lead and its subagents share one list, so a subagent sees the lead's notices and the lead sees theirs. Use it before del_notice or operation_notice: notice ids, button ids and option ids come from here.`,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['description'],
+      properties: {
+        description: {
+          type: 'string',
+          description: `One-line purpose of this call, at most ${String(MAX_DESCRIPTION)} characters.`,
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['notices'],
+        properties: {
+          notices: { type: 'array', items: { type: 'object', additionalProperties: true } },
+        },
+      },
+      render: (_args, value) => {
+        if (value.notices.length === 0) return textBlock('No unresolved notices in this Session tree.')
+        const lines = value.notices.map((notice) => {
+          const title = notice.title === '' ? '(untitled)' : `"${notice.title}"`
+          const left = notice.timeout > 0 ? ` · ${String(notice.expiresInSeconds)}s left` : ''
+          const body = notice.text.length > 180 ? `${notice.text.slice(0, 180)}…` : notice.text
+          const buttons = notice.actions.length === 0
+            ? ''
+            : `\n  buttons: ${notice.actions.map((action) => `${action.id}=${action.label}`).join(', ')}`
+          const questions = notice.questions.length === 0
+            ? ''
+            : `\n  questions: ${notice.questions.map((question) => `${question.id}: ${question.prompt} [${question.options.map((option) => option.label).join(' / ')}]`).join(' | ')}`
+          return `- ${notice.id} · ${title} · ${notice.color} · raised by ${notice.sessionTitle === '' ? notice.sessionId : notice.sessionTitle}${left}\n  ${body}${buttons}${questions}`
+        })
+        return textBlock([`Unresolved notices in this Session tree (${String(value.notices.length)}):`, ...lines].join('\n'))
+      },
+    },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      requirePurpose(args)
+      const agent = exec?.agent
+      if (agent === undefined) throw new Error('This tool only works inside an agent turn.')
+      const ids = await treeSessionIds(agent)
+      const rows = sharedNotices(ids).map((notice) => ({
+        ...notice,
+        ...(notice.timeout > 0
+          ? { expiresInSeconds: Math.max(0, Math.round((notice.expiresAt - Date.now()) / 1000)) }
+          : {}),
+      }))
+      return { notices: rows }
+    },
+  })
+
+  ctx.tools.register({
+    name: 'del_notice',
+    description: `Remove one unresolved notice from this Session tree's shared list without recording a user reaction. The card disappears from every open page and no Session is woken; a plugin waiting on that notice receives a cancelled result. Only notices raised inside the caller's own tree can be deleted.`,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['description', 'id'],
+      properties: {
+        description: {
+          type: 'string',
+          description: `One-line purpose of this call, at most ${String(MAX_DESCRIPTION)} characters.`,
+        },
+        id: {
+          type: 'string',
+          description: 'The notice id reported by lst_notice, such as notice-3.',
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ok', 'id'],
+        properties: {
+          ok: { type: 'boolean' },
+          id: { type: 'string' },
+          title: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      render: (_args, value) => textBlock(value.ok
+        ? `Removed ${value.id}${value.title === '' ? '' : ` ("${value.title}")`}.`
+        : `Not removed: ${value.error}`),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      requirePurpose(args)
+      const agent = exec?.agent
+      if (agent === undefined) throw new Error('This tool only works inside an agent turn.')
+      const id = cleanText(args?.id, 64)
+      const notice = notices.get(id)
+      if (notice === undefined) return { ok: false, id, error: 'No unresolved notice with that id.' }
+      const ids = await treeSessionIds(agent)
+      if (!ids.has(notice.sessionId)) return { ok: false, id, error: 'That notice belongs to another Session tree.' }
+      notices.delete(id)
+      clearTimer(id)
+      broadcast()
+      settle(notice, { action: 'cancelled', reason: 'deleted-by-tool' })
+      return { ok: true, id, title: notice.title }
+    },
+  })
+
+  ctx.tools.register({
+    name: 'operation_notice',
+    description: `Open or dismiss a notice, or click one of its buttons, on the user's behalf. Every call needs the user's approval: without an allowed-once decision the notice is left unchanged. 'open' also asks the open DSH page to switch to the Session that raised the notice; 'dismiss' removes it silently; 'action' behaves like pressing the named button and wakes the Session with the result. Use lst_notice first.`,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['description', 'id', 'operation'],
+      properties: {
+        description: {
+          type: 'string',
+          description: `One-line purpose of this call, at most ${String(MAX_DESCRIPTION)} characters.`,
+        },
+        id: {
+          type: 'string',
+          description: 'The notice id from lst_notice, such as notice-3.',
+        },
+        operation: {
+          type: 'string',
+          enum: ['open', 'dismiss', 'action'],
+          description: 'open = jump to the raising Session and record opened; dismiss = remove and record dismissed; action = click a button.',
+        },
+        actionId: {
+          type: 'string',
+          description: 'Button id from lst_notice; required when operation is action.',
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ok', 'id', 'operation'],
+        properties: {
+          ok: { type: 'boolean' },
+          id: { type: 'string' },
+          operation: { type: 'string' },
+          sessionId: { type: 'string' },
+          buttonId: { type: 'string' },
+          delivered: { type: 'boolean' },
+          error: { type: 'string' },
+        },
+      },
+      render: (_args, value) => textBlock(value.ok
+        ? `Notice ${value.id}: ${value.operation}${value.buttonId === undefined ? '' : ` (${value.buttonId})`} completed and recorded in ${value.sessionId ?? 'its Session'}.`
+        : `Notice ${value.id}: ${value.operation} not performed — ${value.error}`),
+    },
+    isConcurrencySafe: () => true,
+    timeoutMs: 600000,
+    async execute(args, exec) {
+      requirePurpose(args)
+      const agent = exec?.agent
+      if (agent === undefined) throw new Error('This tool only works inside an agent turn.')
+      const id = cleanText(args?.id, 64)
+      const operation = args?.operation
+      if (operation !== 'open' && operation !== 'dismiss' && operation !== 'action') {
+        throw new Error('`operation` must be open, dismiss, or action.')
+      }
+      const notice = notices.get(id)
+      if (notice === undefined) return { ok: false, id, operation, error: 'No unresolved notice with that id.' }
+      const ids = await treeSessionIds(agent)
+      if (!ids.has(notice.sessionId)) return { ok: false, id, operation, error: 'That notice belongs to another Session tree.' }
+
+      let chosen
+      if (operation === 'action') {
+        const actionId = cleanText(args?.actionId, 64)
+        if (actionId === '') return { ok: false, id, operation, error: '`actionId` is required when operation is action.' }
+        chosen = notice.actions.find((candidate) => candidate.id === actionId)
+        if (chosen === undefined) {
+          const available = notice.actions.map((candidate) => candidate.id).join(', ')
+          return { ok: false, id, operation, error: `This notice has no button "${actionId}". Available: ${available === '' ? 'none' : available}.` }
+        }
+      }
+
+      const approval = ctx.get('approval')
+      if (approval === undefined || typeof approval.request !== 'function') {
+        return { ok: false, id, operation, error: 'The approval service is unavailable; the notice is unchanged.' }
+      }
+      const title = notice.title === '' ? notice.id : `"${notice.title}"`
+      let outcome
+      try {
+        outcome = await approval.request({
+          agent,
+          toolName: 'operation_notice',
+          reason: `Act on notice ${notice.id}: ${operation}${chosen === undefined ? '' : ` (${chosen.label})`}`,
+          displayReason: {
+            en: `Act on notice ${title}: ${operation}${chosen === undefined ? '' : ` (${chosen.label})`}`,
+            zh: `操作通知${title}：${operation === 'open' ? '跳转' : operation === 'dismiss' ? '取消' : '点击按钮'}${chosen === undefined ? '' : `（${chosen.label}）`}`,
+          },
+          signal: exec.signal,
+        })
+      } catch (error) {
+        return { ok: false, id, operation, error: `Approval failed: ${error instanceof Error ? error.message : String(error)}` }
+      }
+      if (outcome !== 'allowed-once') {
+        return { ok: false, id, operation, error: `Not approved (${outcome}); the notice is unchanged.` }
+      }
+
+      notices.delete(id)
+      clearTimer(id)
+      if (operation === 'open') {
+        openSeq += 1
+        openRequest = { seq: openSeq, sessionId: notice.sessionId, ts: Date.now() }
+      }
+      broadcast()
+      settle(notice, operation === 'action'
+        ? { action: 'button', buttonId: chosen.id, label: chosen.label }
+        : { action: operation === 'open' ? 'opened' : 'dismissed' })
+      const text = operation === 'open'
+        ? openMessage(notice)
+        : operation === 'dismiss' ? dismissMessage(notice) : buttonMessage(notice, chosen)
+      const delivery = await deliver(notice.sessionId, text, operation === 'action')
+      return {
+        ok: true,
+        id,
+        operation,
+        sessionId: notice.sessionId,
+        ...(chosen === undefined ? {} : { buttonId: chosen.id }),
+        delivered: delivery.delivered,
       }
     },
   })

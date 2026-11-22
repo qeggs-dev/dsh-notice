@@ -22,6 +22,17 @@ The call returns as soon as the notice is stored — it does not wait for the
 user. Each notice is addressed (`notice-1`, `notice-2`, …) and names the
 Session that raised it: title and id are snapshotted at creation time.
 
+## Inspection and control tools
+
+| Tool | Purpose |
+|---|---|
+| `lst_notice(description)` | Lists every unresolved notice raised by this Session or by any Session in its subagent tree — a lead and its subagents share one list. Each row carries the id, title, body, colour, sender Session, remaining timeout, buttons and question options. |
+| `del_notice(description, id)` | Removes one notice from the shared list without recording a reaction or waking any Session; a plugin waiting on it receives `cancelled`. |
+| `operation_notice(description, id, operation, actionId?)` | `open` jumps to the raising Session and records `opened`; `dismiss` removes it and records `dismissed`; `action` behaves like pressing the named button (id from `lst_notice`) and wakes that Session. **Every call requires the user's approval** through `ctx.approval.request`; unless the outcome is `allowed-once` the notice is left unchanged. |
+
+All three are scoped to the caller's Session tree: a notice raised outside that
+tree cannot be listed, deleted or operated on.
+
 ## What the card does
 
 | User action | Result |

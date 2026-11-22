@@ -45,6 +45,12 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
   submitting records an `answered` note listing each question and choice.
 - With `timeout: 10`, dismiss the card immediately: the Session receives
   `dismissed` and no `timeout` note arrives later.
+- `lst_notice` in a subagent shows the lead's notices, and the lead's next
+  `lst_notice` shows the subagent's notice.
+- `del_notice` on one of them removes the card and a following `lst_notice` no
+  longer lists it.
+- `operation_notice` asks for approval; when the decision is not `allowed-once`
+  the result says so and the notice remains.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.
 
 ## Plugin API
