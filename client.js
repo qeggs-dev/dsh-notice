@@ -27,8 +27,6 @@ window.__ModuleLoader__.load({
     const ACTION_PATH = '/dsh-notice/action'
     const EVENTS_PATH = '/dsh-notice/events'
     const NS = 'notice'
-    /** Poll cadence: the reliable transport on every page origin. */
-    const POLL_MS = 1500
     /** Leftward travel, in px, that dismisses a card. */
     const SWIPE_THRESHOLD = 70
     /** Characters turned away from a reply by the textarea. */
@@ -972,45 +970,41 @@ body[data-ds-dark-theme] .dsh-notice-card {
 
       useEffect(() => {
         let disposed = false
-        let timer = null
         let stream = null
 
-        const load = async () => {
-          if (disposed) return
-          try {
-            const response = await fetch(STATE_PATH, { cache: 'no-store', credentials: 'include' })
-            if (!response.ok) return
-            const payload = await response.json()
-            if (!disposed) apply(payload)
-          } catch {
-            // Host not up yet or page shutting down; the next tick retries.
-          }
-        }
-
-        void load()
-        timer = window.setInterval(() => void load(), POLL_MS)
-
-        // The stream makes a card appear immediately on an http(s) page; the
-        // poll keeps working where EventSource cannot reach the listener.
-        if ((location.protocol === 'http:' || location.protocol === 'https:') && typeof window.EventSource === 'function') {
+        // Event-driven only: the Host pushes the complete state on connect and
+        // after every change. EventSource retries on its own, and each reconnect
+        // begins with a fresh full state, so there is nothing to poll. A page
+        // without EventSource still gets one snapshot instead of a blank list.
+        if (typeof window.EventSource === 'function') {
           try {
             stream = new window.EventSource(EVENTS_PATH, { withCredentials: true })
             stream.onmessage = (event) => {
               try {
                 const payload = JSON.parse(event.data)
-                apply(payload)
+                if (!disposed) apply(payload)
               } catch {
                 // A malformed frame is not fatal for the stream.
               }
             }
+            stream.onerror = () => {
+              // EventSource reconnects by itself; the next open replays state.
+            }
           } catch {
-            // Polling alone is enough.
+            stream = null
           }
+        }
+        if (stream === null) {
+          void fetch(STATE_PATH, { cache: 'no-store', credentials: 'include' })
+            .then((response) => (response.ok ? response.json() : undefined))
+            .then((payload) => {
+              if (!disposed && payload !== undefined) apply(payload)
+            })
+            .catch(() => {})
         }
 
         return () => {
           disposed = true
-          if (timer !== null) window.clearInterval(timer)
           if (stream !== null) stream.close()
         }
       }, [apply])

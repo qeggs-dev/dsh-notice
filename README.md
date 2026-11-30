@@ -123,8 +123,9 @@ records nothing in a Session. Invalid options throw synchronously.
 - Up to 12 unresolved notices are kept in the Host process; older ones fall
   off. Notices are in-memory: restarting DSH clears them.
 - Cards appear on every open page and are removed from all of them once
-  resolved. Real-time delivery uses SSE on an `http(s)` page and a 1.5 s poll on
-  `dsh-app://app`, so the worst-case latency is about 1.5 s.
+  resolved. Delivery is event-driven over SSE: the Host pushes the complete
+  state on connect and after every change, and `EventSource` reconnects on its
+  own. There is no polling; a page without `EventSource` gets one snapshot.
 - Opening a card for a subagent Session jumps to that Session's view; if the
   Host cannot resolve the Session, the click is still recorded as `open`.
 - A reply is capped at 4000 characters. The card body scrolls after about six
