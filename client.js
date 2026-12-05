@@ -32,6 +32,20 @@ window.__ModuleLoader__.load({
     const SWIPE_THRESHOLD = 70
     /** Characters turned away from a reply by the textarea. */
     const MAX_REPLY = 4000
+    /** Nine-grid crop anchors for a card background, mapped to CSS object-position. */
+    const BACKGROUND_POSITIONS = {
+      'top-left': 'left top',
+      top: 'center top',
+      'top-right': 'right top',
+      left: 'left center',
+      center: 'center center',
+      right: 'right center',
+      'bottom-left': 'left bottom',
+      bottom: 'center bottom',
+      'bottom-right': 'right bottom',
+    }
+    /** Only a network URL or an inline image may back a card. */
+    const BACKGROUND_IMAGE = /^(?:https?:\/\/|data:image\/)/i
 
     const EN = {
       defaultTitle: 'Notice',
@@ -306,6 +320,30 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Follow the Host's rules for one notice's optional background options.
+     *
+     * @param {unknown} raw - one wire record.
+     * @returns {{ backgroundImage: string, backgroundBlur: number, backgroundExposure: number, backgroundFit: string, backgroundAlign: string }} safe values.
+     */
+    function backgroundOf(raw) {
+      const value = raw !== null && typeof raw === 'object' ? raw : {}
+      const image = typeof value.backgroundImage === 'string' ? value.backgroundImage.trim() : ''
+      const blur = typeof value.backgroundBlur === 'number' && Number.isFinite(value.backgroundBlur)
+        ? Math.min(40, Math.max(0, value.backgroundBlur))
+        : 0
+      const exposure = typeof value.backgroundExposure === 'number' && Number.isFinite(value.backgroundExposure)
+        ? Math.min(2, Math.max(0.2, value.backgroundExposure))
+        : 1
+      return {
+        backgroundImage: BACKGROUND_IMAGE.test(image) ? image : '',
+        backgroundBlur: blur,
+        backgroundExposure: exposure,
+        backgroundFit: value.backgroundFit === 'stretch' ? 'stretch' : 'cover',
+        backgroundAlign: Object.prototype.hasOwnProperty.call(BACKGROUND_POSITIONS, value.backgroundAlign) ? value.backgroundAlign : 'center',
+      }
+    }
+
+    /**
      * Coerce one wire record into a notice this component can render.
      *
      * @param {unknown} raw - one list item.
@@ -324,6 +362,7 @@ window.__ModuleLoader__.load({
         color: typeof value.color === 'string' ? value.color : 'INFO',
         shadowColor: typeof value.shadowColor === 'string' ? value.shadowColor : '',
         glowColor: typeof value.glowColor === 'string' ? value.glowColor : '',
+        ...backgroundOf(value),
         sessionId: typeof value.sessionId === 'string' ? value.sessionId : '',
         sessionTitle: typeof value.sessionTitle === 'string' ? value.sessionTitle : '',
         timeout: typeof value.timeout === 'number' ? value.timeout : 0,
@@ -407,6 +446,9 @@ window.__ModuleLoader__.load({
   --dsh-notice-error: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, #ffffff);
   pointer-events: auto;
   outline: none;
+  /* The background-image layer sits at z-index -1 inside this context. */
+  position: relative;
+  isolation: isolate;
   padding: var(--dsh-notice-card-padding, 10px);
   border-radius: var(--dsh-notice-radius, 14px);
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.14));
@@ -445,6 +487,36 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
   outline-offset: 2px;
+}
+/* Decorative per-notice background image. The card's own surface stays
+   underneath, so a failed load falls back to the normal card. */
+.dsh-notice-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dsh-notice-bg-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  transform-origin: center;
+}
+/* A subtle theme-aware scrim keeps the title and body readable on a busy
+   image: the surface colour fades in toward the bottom of the card. */
+.dsh-notice-bg-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)) 52%, transparent) 0%,
+    color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)) 78%, transparent) 100%
+  );
 }
 .dsh-notice-timer {
   position: relative;
@@ -791,6 +863,29 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         overflow: 'hidden',
       }
 
+      const background = notice.backgroundImage === ''
+        ? null
+        : h(
+            'div',
+            { className: 'dsh-notice-bg', 'aria-hidden': true },
+            h('img', {
+              className: 'dsh-notice-bg-image',
+              src: notice.backgroundImage,
+              alt: '',
+              draggable: false,
+              decoding: 'async',
+              // A broken URL must not show a broken-image glyph over the card.
+              onError: (event) => { event.currentTarget.style.display = 'none' },
+              style: {
+                objectFit: notice.backgroundFit === 'stretch' ? 'fill' : 'cover',
+                objectPosition: BACKGROUND_POSITIONS[notice.backgroundAlign] ?? 'center center',
+                filter: `blur(${String(notice.backgroundBlur)}px) brightness(${String(notice.backgroundExposure)})`,
+                transform: notice.backgroundBlur > 0 ? `scale(${(1 + notice.backgroundBlur / 80).toFixed(3)})` : 'none',
+              },
+            }),
+            h('div', { className: 'dsh-notice-bg-scrim' }),
+          )
+
       return h(
         'div',
         {
@@ -808,6 +903,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           onPointerUp: endDrag,
           onPointerCancel: endDrag,
         },
+        background,
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
@@ -1469,7 +1565,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       })
       const preview = (dark) => h('div', {
         style: {
-          padding: 12, borderRadius: 12,
+          padding: 12, borderRadius: 12, overflow: 'hidden',
           background: dark ? '#151517' : '#f1f2f4',
           border: '1px solid ' + (dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)'),
           display: 'flex', flexDirection: 'column', gap: 8,

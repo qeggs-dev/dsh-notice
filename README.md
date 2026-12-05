@@ -14,6 +14,11 @@ notice(
   color?: string,        // INFO | SUCCESS | WARN | ERROR | #rrggbb
   shadowColor?: string,  // optional per-card shadow colour (hex); default black
   glowColor?: string,    // optional per-card glow colour (hex); default the card accent
+  backgroundImage?: string,    // http(s) or data:image/... URL; '' = no image
+  backgroundBlur?: number,     // 0-40 px blur of the background image (default 0)
+  backgroundExposure?: number, // 0.2-2 brightness of the background image (default 1)
+  backgroundFit?: 'stretch' | 'cover', // cover (default) crops; stretch fills and may distort
+  backgroundAlign?: 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right', // crop anchor (default center)
   timeout?: number,      // seconds without a reaction before the card closes itself
   actions?: Array<{ id?: string, label: string, variant?: 'default' | 'primary' | 'danger' }>,
   questions?: Array<{ id?: string, prompt: string, options: Array<{ id?: string, label: string }> }>
@@ -51,6 +56,30 @@ A notice with a `timeout` also draws a countdown at the card's bottom: a
 centred, full-width bar in the notice accent plus a seconds label, both
 shrinking from the moment the card appears.
 
+## Background image
+
+A notice can set its own background image, through the `notice` tool or
+`ctx.notice.create`:
+
+- `backgroundImage` — an `http(s)` URL or an inline `data:image/...` URL (up to
+  500,000 characters); an empty string means no image. An unsupported or
+  oversized value throws, so a typo is visible instead of silently ignored.
+- `backgroundBlur` — blur radius in px, clamped to 0-40 (default 0). The image
+  is scaled up slightly so the blur does not reveal the card edges.
+- `backgroundExposure` — brightness multiplier, clamped to 0.2-2 (default 1).
+- `backgroundFit` — `cover` (default) keeps the aspect ratio and crops;
+  `stretch` fills the whole card and may distort.
+- `backgroundAlign` — which part of the image is kept when `cover` crops:
+  `top-left`, `top`, `top-right`, `left`, `center` (default), `right`,
+  `bottom-left`, `bottom`, `bottom-right`.
+
+The layer is decorative (`pointer-events: none`): it sits behind the title,
+body, buttons, timer and reply box, inherits the card's corner radius and
+clipping, and moves with the card, so drag and enter/exit motion are unchanged.
+A subtle theme-aware scrim fades toward the bottom so text stays readable on a
+busy image: it mixes the card surface colour, so it follows light and dark
+themes. A card without `backgroundImage` renders exactly as before.
+
 ## Motion
 
 The layer is clipped to the main Conversation body. A new card enters from the
@@ -63,8 +92,8 @@ card below moves up instead of jumping. Both respect
 
 **Settings → Notice cards** tunes the card without editing code:
 
-- **Light shadow** and **Dark glow** — a radial dial sets direction (angle) and distance (radius) in one drag, next to spread, size (blur), opacity and an optional colour; the sliders are rounded tracks with decorative ticks in DSH's neutral grey, with a white thumb in dark mode; the shadow is black and the glow follows the notice accent unless a colour is chosen. A live preview sits on light and dark backdrops so both effects are visible.
-- **Layout & motion** — max width, corner radius, card padding, stack gap, layer padding, backdrop blur, enter/exit duration and countdown bar height.
+- **Light shadow** and **Dark glow** — a radial dial sets direction (angle) and distance (radius) in one drag, next to spread, size (blur), opacity and an optional colour; right-click a dial to undo its last drag (the undo target is saved with the settings); the sliders are rounded tracks with decorative ticks in DSH's neutral grey, with a white thumb in dark mode; the shadow is black and the glow follows the notice accent unless a colour is chosen. A live preview sits on light and dark backdrops so both effects are visible.
+- **Layout & motion** — max width, corner radius, card padding, stack gap, layer padding, backdrop blur, enter/exit duration and countdown bar height; this group spans the full width of the settings grid.
 
 These are the global defaults shown for reference: every notice uses them unless its own `shadowColor` / `glowColor` (tool or `ctx.notice.create`) overrides the effect colour for that card. Changes apply live to every open page (the Host broadcasts the saved values over the same SSE stream) and persist in `$DSH_HOME/plugin-data/dsh-notice.json`. **Restore defaults** resets every value.
 
@@ -95,6 +124,11 @@ const { id, result } = ctx.notice.create({
   title: 'Deploy',
   color: 'SUCCESS',
   timeout: 60,
+  backgroundImage: 'https://example.com/sky.jpg', // optional; or a data:image/... URL
+  backgroundBlur: 6,            // 0-40 px, default 0
+  backgroundExposure: 0.9,      // 0.2-2, default 1
+  backgroundFit: 'cover',       // or 'stretch', default 'cover'
+  backgroundAlign: 'center',    // nine-grid crop anchor, default 'center'
   sessionId: agent.id,          // optional: reactions are recorded in this Session
   actions: [{ id: 'log', label: 'Open log', variant: 'primary' }],
   questions: [{ prompt: 'Redeploy?', options: [{ label: 'Yes' }, { label: 'No' }] }],
@@ -114,6 +148,11 @@ const outcome = await result
 | `reply` | `text` |
 | `timeout` | `timeoutSeconds` |
 | `cancelled` | `reason`: `dismissed-by-caller`, `evicted`, `disposed` |
+
+The background image options are the same as the tool's (`backgroundImage`,
+`backgroundBlur`, `backgroundExposure`, `backgroundFit`, `backgroundAlign`);
+they are validated and stored on the notice record, so they reach every open
+page and the `lst_notice` rows.
 
 `ctx.notice.list()` returns the unresolved notices (newest first), and
 `ctx.notice.dismiss(id)` removes one without a user reaction, resolving its
@@ -144,6 +183,10 @@ records nothing in a Session. Invalid options throw synchronously.
   Host cannot resolve the Session, the click is still recorded as `open`.
 - A reply is capped at 4000 characters. The card body scrolls after about six
   lines.
+- `backgroundImage` accepts only `http(s)` or `data:image/...` URLs, up to
+  500,000 characters; `backgroundBlur` clamps to 0-40 and `backgroundExposure`
+  to 0.2-2. `backgroundFit` falls back to `cover` and `backgroundAlign` to
+  `center` for an unknown value.
 
 ## Icon
 

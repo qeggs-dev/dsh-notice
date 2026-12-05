@@ -50,6 +50,11 @@ const MAX_QUESTIONS = 4
 const MAX_OPTIONS = 8
 const MAX_LABEL = 80
 const MAX_PROMPT = 300
+/** Per-notice background image: URL length and tunable ranges. */
+const MAX_BACKGROUND_IMAGE = 500000
+const MAX_BACKGROUND_BLUR = 40
+const MIN_BACKGROUND_EXPOSURE = 0.2
+const MAX_BACKGROUND_EXPOSURE = 2
 /** Body bytes embedded in one Session message. */
 const QUOTED_BODY = 800
 /** Comment cadence that keeps an idle proxy from dropping the stream. */
@@ -61,6 +66,14 @@ const MAX_REQUEST_BYTES = 65536
 const TONES = new Set(['INFO', 'SUCCESS', 'WARN', 'ERROR'])
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const ACTIONS = new Set(['open', 'dismiss', 'reply', 'action', 'answer'])
+/** Only a network URL or an inline image may back a card. */
+const BACKGROUND_IMAGE = /^(?:https?:\/\/|data:image\/)/i
+const BACKGROUND_FITS = new Set(['stretch', 'cover'])
+const BACKGROUND_ALIGNS = new Set([
+  'top-left', 'top', 'top-right',
+  'left', 'center', 'right',
+  'bottom-left', 'bottom', 'bottom-right',
+])
 
 /** Card appearance defaults; the Settings page overrides them per Host. */
 const SETTINGS_DEFAULTS = Object.freeze({
@@ -232,6 +245,63 @@ function cleanColor(value) {
   const upper = text.toUpperCase()
   if (TONES.has(upper)) return upper
   return HEX_COLOR.test(text) ? text : ''
+}
+
+/**
+ * Clamp one optional numeric option into a range.
+ *
+ * Anything that is not a finite number means "use the default", matching the
+ * other optional numeric arguments (`timeout`, `backgroundBlur`, ...).
+ *
+ * @param {unknown} value - candidate number.
+ * @param {number} min - lower bound.
+ * @param {number} max - upper bound.
+ * @param {number} fallback - value used when the argument is absent or invalid.
+ * @returns {number} the clamped value.
+ */
+function cleanNumber(value, min, max, fallback) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  const clamped = Math.min(max, Math.max(min, value))
+  return Math.round(clamped * 100) / 100
+}
+
+/**
+ * Normalize the per-notice background image options.
+ *
+ * The image itself must be an http(s) URL or an inline `data:image/...` URL;
+ * an empty string means "no image". A non-empty value that cannot be a card
+ * background is rejected instead of silently dropped, so the caller learns.
+ *
+ * @param {Record<string, unknown>} value - tool arguments or `create` options.
+ * @param {string} prefix - error prefix, e.g. '' for the tool and 'notice.create: ' for the service.
+ * @returns {{ backgroundImage: string, backgroundBlur: number, backgroundExposure: number, backgroundFit: string, backgroundAlign: string }} normalized options.
+ * @throws when a non-empty image URL is unsupported or too long.
+ */
+function cleanBackground(value, prefix) {
+  const rawImage = typeof value?.backgroundImage === 'string' ? value.backgroundImage.trim() : ''
+  let backgroundImage = ''
+  if (rawImage !== '') {
+    if (!BACKGROUND_IMAGE.test(rawImage)) {
+      throw new Error(`${prefix}\`backgroundImage\` must be an http(s) URL or a data:image/... URL, or an empty string for no image.`)
+    }
+    if (rawImage.length > MAX_BACKGROUND_IMAGE) {
+      throw new Error(`${prefix}\`backgroundImage\` is ${String(rawImage.length)} characters; the limit is ${String(MAX_BACKGROUND_IMAGE)}.`)
+    }
+    backgroundImage = rawImage
+  }
+  const backgroundFit = typeof value?.backgroundFit === 'string' && BACKGROUND_FITS.has(value.backgroundFit)
+    ? value.backgroundFit
+    : 'cover'
+  const backgroundAlign = typeof value?.backgroundAlign === 'string' && BACKGROUND_ALIGNS.has(value.backgroundAlign)
+    ? value.backgroundAlign
+    : 'center'
+  return {
+    backgroundImage,
+    backgroundBlur: cleanNumber(value?.backgroundBlur, 0, MAX_BACKGROUND_BLUR, 0),
+    backgroundExposure: cleanNumber(value?.backgroundExposure, MIN_BACKGROUND_EXPOSURE, MAX_BACKGROUND_EXPOSURE, 1),
+    backgroundFit,
+    backgroundAlign,
+  }
 }
 
 /**
@@ -595,6 +665,11 @@ export function apply(ctx) {
       color: notice.color,
       shadowColor: notice.shadowColor,
       glowColor: notice.glowColor,
+      backgroundImage: notice.backgroundImage,
+      backgroundBlur: notice.backgroundBlur,
+      backgroundExposure: notice.backgroundExposure,
+      backgroundFit: notice.backgroundFit,
+      backgroundAlign: notice.backgroundAlign,
       sessionId: notice.sessionId,
       sessionTitle: notice.sessionTitle,
       timeout: notice.timeout,
@@ -1012,6 +1087,8 @@ export function apply(ctx) {
 
 Add \`actions\` for a few labelled buttons, or \`questions\` for one-option-per-question choices: clicking a button or submitting answers closes the notice, records the user's response, and wakes this Session so you can continue with it. A notice may also pass \`shadowColor\` or \`glowColor\` (hex) to override the card's effect colours for that one card; omitted they use the global Settings values (black shadow, accent glow).
 
+A card can also carry a custom background image: pass \`backgroundImage\` (an http(s) URL or a data:image/... URL; empty means none) together with optional \`backgroundBlur\` (0-40 px), \`backgroundExposure\` (0.2-2 brightness), \`backgroundFit\` ('cover' keeps the aspect ratio and crops, 'stretch' fills the card and may distort) and \`backgroundAlign\` (top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right). A theme-aware scrim keeps the title and body readable over a busy image.
+
 The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. With \`timeout\`, an untouched card closes itself after that many seconds and records a timeout result in the same Session, so you can tell "no reaction" apart from "ignored".`,
     parameters: {
       type: 'object',
@@ -1041,6 +1118,32 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         glowColor: {
           type: 'string',
           description: 'Optional glow colour for this card as a hex value such as #7aaaff. Omit to use the card accent (the notice colour), which follows the theme.',
+        },
+        backgroundImage: {
+          type: 'string',
+          description: `Optional background image for this card: an http(s) URL or an inline data:image/... URL, up to ${String(MAX_BACKGROUND_IMAGE)} characters. An empty string means no image.`,
+        },
+        backgroundBlur: {
+          type: 'number',
+          minimum: 0,
+          maximum: MAX_BACKGROUND_BLUR,
+          description: `Blur of the background image in px (0-${String(MAX_BACKGROUND_BLUR)}, default 0).`,
+        },
+        backgroundExposure: {
+          type: 'number',
+          minimum: MIN_BACKGROUND_EXPOSURE,
+          maximum: MAX_BACKGROUND_EXPOSURE,
+          description: `Brightness of the background image (${String(MIN_BACKGROUND_EXPOSURE)}-${String(MAX_BACKGROUND_EXPOSURE)}, default 1).`,
+        },
+        backgroundFit: {
+          type: 'string',
+          enum: ['stretch', 'cover'],
+          description: `How the image fills the card: cover (default) keeps the aspect ratio and crops, stretch fills the card and may distort.`,
+        },
+        backgroundAlign: {
+          type: 'string',
+          enum: ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'],
+          description: `Which part of the image is kept when cover crops it (default center).`,
         },
         timeout: {
           type: 'integer',
@@ -1105,6 +1208,11 @@ The call returns as soon as the notice is stored; it does not wait for the user.
           pages: { type: 'integer' },
           delivered: { type: 'boolean' },
           timeoutSeconds: { type: 'integer' },
+          backgroundImage: { type: 'string' },
+          backgroundBlur: { type: 'number' },
+          backgroundExposure: { type: 'number' },
+          backgroundFit: { type: 'string' },
+          backgroundAlign: { type: 'string' },
         },
       },
       render: (args, value) => {
@@ -1123,7 +1231,10 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         const controls = offered.length === 0
           ? ''
           : `\nIt offers ${offered.join(' and ')}; a click or the submitted answers are recorded as the user's response and wake this Session.`
-        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.${controls}${autoClose}`)
+        const image = typeof value.backgroundImage === 'string' && value.backgroundImage !== ''
+          ? `\nIt draws a custom background image (blur ${String(value.backgroundBlur)} px, exposure ${String(value.backgroundExposure)}, ${String(value.backgroundFit)}, aligned ${String(value.backgroundAlign)}).`
+          : ''
+        return textBlock(`${head}\nThe user can click it to jump here, swipe it left to dismiss it, or right-click it to reply; each is recorded in this Session.${controls}${image}${autoClose}`)
       },
     },
     isConcurrencySafe: () => true,
@@ -1156,6 +1267,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       if (rawGlow !== '' && glowColor === '') {
         throw new Error('`glowColor` must be a hex colour such as #7aaaff.')
       }
+      const background = cleanBackground(args, '')
       const title = cleanText(args?.title, MAX_TITLE)
       const rawTimeout = typeof args?.timeout === 'number' && Number.isFinite(args.timeout) ? Math.round(args.timeout) : 0
       const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
@@ -1178,6 +1290,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         color,
         shadowColor,
         glowColor,
+        ...background,
         sessionId,
         sessionTitle,
         timeout,
@@ -1194,6 +1307,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         pages,
         delivered: pages > 0,
         timeoutSeconds: timeout,
+        ...background,
       }
     },
   })
@@ -1451,6 +1565,11 @@ The call returns as soon as the notice is stored; it does not wait for the user.
    * @param {string} [options.color] - INFO | SUCCESS | WARN | ERROR | #rrggbb.
    * @param {string} [options.shadowColor] - optional per-card shadow colour (hex).
    * @param {string} [options.glowColor] - optional per-card glow colour (hex).
+   * @param {string} [options.backgroundImage] - optional background image: http(s) or data:image URL; '' = none.
+   * @param {number} [options.backgroundBlur] - background blur in px, 0-40 (default 0).
+   * @param {number} [options.backgroundExposure] - background brightness, 0.2-2 (default 1).
+   * @param {'stretch'|'cover'} [options.backgroundFit] - image fit; 'cover' (default) crops, 'stretch' fills and may distort.
+   * @param {'top-left'|'top'|'top-right'|'left'|'center'|'right'|'bottom-left'|'bottom'|'bottom-right'} [options.backgroundAlign] - crop anchor (default 'center').
    * @param {number} [options.timeout] - seconds before it closes itself.
    * @param {Array<object>} [options.actions] - custom buttons.
    * @param {Array<object>} [options.questions] - one-option-per-question choices.
@@ -1479,6 +1598,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
     if (rawGlow !== '' && glowColor === '') {
       throw new Error('notice.create: `glowColor` must be a hex colour.')
     }
+    const background = cleanBackground(value, 'notice.create: ')
     const actions = cleanActions(value.actions)
     if (Array.isArray(value.actions) && value.actions.length > 0 && actions.length === 0) {
       throw new Error('notice.create: `actions` needs at least one button with a non-empty label.')
@@ -1501,6 +1621,7 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       color,
       shadowColor,
       glowColor,
+      ...background,
       sessionId,
       sessionTitle,
       timeout,

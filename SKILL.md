@@ -51,12 +51,26 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
   longer lists it.
 - `operation_notice` asks for approval; when the decision is not `allowed-once`
   the result says so and the notice remains.
-- **Settings → Notice cards** opens the appearance page: a radial dial sets shadow/glow direction and distance, switch-style grey tracks tune the rest (white thumb in dark mode), and the preview is pinned on top with light and dark backdrops while only the parameters scroll; changes update open cards immediately and survive a restart; the colour fields default to black (shadow) and the notice accent (glow), and **Default** clears a custom colour. **Restore defaults** resets everything. Those are global defaults — a `notice` call (or `ctx.notice.create`) can pass `shadowColor` / `glowColor` to override one card.
+- **Settings → Notice cards** opens the appearance page: a radial dial sets shadow/glow direction and distance (right-click undoes the last drag, and the undo target survives a restart), switch-style grey tracks tune the rest (white thumb in dark mode), the layout group spans both columns, and the preview is pinned on top with light and dark backdrops while only the parameters scroll; changes update open cards immediately and survive a restart; the colour fields default to black (shadow) and the notice accent (glow), and **Default** clears a custom colour. **Restore defaults** resets everything. Those are global defaults — a `notice` call (or `ctx.notice.create`) can pass `shadowColor` / `glowColor` to override one card.
+- With `backgroundImage` set to a small `data:image/png;base64,...` URL, the
+  card shows the image behind its title, body and controls; the text stays
+  readable through the theme-aware scrim, and the card keeps its corner
+  radius, shadow/glow and enter/exit motion. Right-click reply and the timer
+  still work over the image.
+- `backgroundBlur: 20` visibly softens the image; `backgroundExposure: 0.6` is
+  darker and `1.6` brighter; `backgroundFit: 'stretch'` distorts a non-square
+  image while `'cover'` crops; `backgroundAlign: 'top-left'` keeps that corner
+  in view and `'bottom-right'` the opposite one.
+- An invalid `backgroundImage` (`ftp://...` or `javascript:...`) makes the
+  `notice` call throw; a too-long data URL throws with the 500,000 character
+  limit. A notice without `backgroundImage` looks exactly as before.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.
 
 ## Plugin API
 
 Another plugin can create the same cards and await the outcome through the Host
 service: `inject: ['notice']`, then
-`const { id, result } = ctx.notice.create({ notice, title, color, timeout, actions, questions, sessionId })`
-and `await result`. See the package README for the outcome fields.
+`const { id, result } = ctx.notice.create({ notice, title, color, timeout, actions, questions, sessionId, backgroundImage, backgroundBlur, backgroundExposure, backgroundFit, backgroundAlign })`
+and `await result`. The background options behave exactly as the tool's: only
+`http(s)` or `data:image/...` URLs are accepted, blur clamps to 0-40 px and
+exposure to 0.2-2. See the package README for the outcome fields.
