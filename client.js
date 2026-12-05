@@ -230,7 +230,10 @@ window.__ModuleLoader__.load({
   background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff));
   -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
-  box-shadow: var(--dsw-elevation-panel, 0 6px 20px rgba(0, 0, 0, 0.12));
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.10),
+    0 8px 20px rgba(15, 23, 42, 0.14),
+    0 22px 48px rgba(15, 23, 42, 0.10);
   transition: box-shadow 140ms ease, background 140ms ease;
   animation: dsh-notice-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -246,6 +249,11 @@ window.__ModuleLoader__.load({
 }
 /* Dark keeps the host state colours unchanged; only the light palette softens. */
 body[data-ds-dark-theme] .dsh-notice-card {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 22%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 10%, transparent),
+    0 0 14px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 14%, transparent),
+    0 10px 28px rgba(0, 0, 0, 0.5);
   --dsh-notice-info: var(--dsw-alias-state-business-primary);
   --dsh-notice-success: var(--dsw-alias-state-success-primary);
   --dsh-notice-warn: var(--dsw-alias-state-warn-primary);
@@ -253,6 +261,17 @@ body[data-ds-dark-theme] .dsh-notice-card {
 }
 .dsh-notice-card:hover {
   background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 3.5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
+  box-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.12),
+    0 12px 28px rgba(15, 23, 42, 0.18),
+    0 30px 64px rgba(15, 23, 42, 0.12);
+}
+body[data-ds-dark-theme] .dsh-notice-card:hover {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 30%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 14%, transparent),
+    0 0 22px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 20%, transparent),
+    0 14px 34px rgba(0, 0, 0, 0.55);
 }
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
@@ -1129,7 +1148,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
             left: Math.round(anchor.left),
             width: Math.round(anchor.width),
             height: Math.round(anchor.height),
-            padding: 12,
+            padding: 14,
           }
 
       return h(

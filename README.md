@@ -111,10 +111,11 @@ records nothing in a Session. Invalid options throw synchronously.
 
 ## Limits
 
-- The card surface, border, elevation and text use the host theme tokens
+- The card surface, border and text use the host theme tokens
   (`--dsw-specific-menu` + `--dsw-menu-backdrop-filter`, `--dsw-alias-border-l2`,
-  `--dsw-elevation-panel`, `--dsw-alias-label-*`), so light and dark follow the
-  app. The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
+  `--dsw-alias-label-*`), so light and dark follow the app. Light gets a layered
+  drop shadow; dark gets an accent-coloured glow (inset ring plus an outer
+  halo). The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
   `--dsw-alias-state-*` tokens and follow it too; a HEX accent is exact in both
   themes by design.
 - `timeout` is in seconds, `0` means never, and the maximum is 604800 (7 days).
