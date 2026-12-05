@@ -59,11 +59,15 @@ window.__ModuleLoader__.load({
       'settings.shadowSpread': 'Spread',
       'settings.shadowBlur': 'Size (blur)',
       'settings.shadowOpacity': 'Opacity',
+      'settings.shadowColor': 'Shadow colour',
+      'settings.shadowColorHint': 'Default is black.',
       'settings.glowAngle': 'Direction',
       'settings.glowDistance': 'Distance',
       'settings.glowSpread': 'Spread',
       'settings.glowBlur': 'Size (blur)',
       'settings.glowOpacity': 'Opacity',
+      'settings.glowColor': 'Glow colour',
+      'settings.glowColorHint': 'Default follows the notice accent.',
       'settings.cardMaxWidth': 'Max width',
       'settings.radius': 'Corner radius',
       'settings.cardPadding': 'Card padding',
@@ -73,6 +77,8 @@ window.__ModuleLoader__.load({
       'settings.enterMs': 'Enter (ms)',
       'settings.exitMs': 'Exit (ms)',
       'settings.timerHeight': 'Timer bar height',
+      'settings.colorDefault': 'Default',
+      'settings.useDefault': 'Default',
       'settings.saved': 'Saved',
       'settings.saving': 'Saving…',
       'settings.loading': 'Loading…',
@@ -109,11 +115,15 @@ window.__ModuleLoader__.load({
       'settings.shadowSpread': '拓展',
       'settings.shadowBlur': '大小（模糊）',
       'settings.shadowOpacity': '透明度',
+      'settings.shadowColor': '阴影颜色',
+      'settings.shadowColorHint': '默认黑色。',
       'settings.glowAngle': '方向',
       'settings.glowDistance': '距离',
       'settings.glowSpread': '拓展',
       'settings.glowBlur': '大小（模糊）',
       'settings.glowOpacity': '透明度',
+      'settings.glowColor': '发光颜色',
+      'settings.glowColorHint': '默认跟随通知强调色。',
       'settings.cardMaxWidth': '最大宽度',
       'settings.radius': '圆角',
       'settings.cardPadding': '卡片内边距',
@@ -123,6 +133,8 @@ window.__ModuleLoader__.load({
       'settings.enterMs': '入场（毫秒）',
       'settings.exitMs': '出场（毫秒）',
       'settings.timerHeight': '倒计时条高度',
+      'settings.colorDefault': '默认',
+      'settings.useDefault': '默认',
       'settings.saved': '已保存',
       'settings.saving': '保存中…',
       'settings.loading': '加载中…',
@@ -186,6 +198,7 @@ window.__ModuleLoader__.load({
     const SETTINGS_DEFAULTS = {
       shadowAngle: 90, shadowDistance: 8, shadowSpread: 0, shadowBlur: 20, shadowOpacity: 0.14,
       glowAngle: 0, glowDistance: 0, glowSpread: 0, glowBlur: 14, glowOpacity: 0.14,
+      shadowColor: '', glowColor: '',
       cardMaxWidth: 360, radius: 14, cardPadding: 10, gap: 10, layerPadding: 14,
       backdropBlur: 40, enterMs: 240, exitMs: 220, timerHeight: 2,
     }
@@ -195,10 +208,23 @@ window.__ModuleLoader__.load({
       const source = raw !== null && typeof raw === 'object' ? raw : {}
       const next = {}
       for (const [key, fallback] of Object.entries(SETTINGS_DEFAULTS)) {
-        const value = typeof source[key] === 'number' && Number.isFinite(source[key]) ? source[key] : fallback
-        next[key] = value
+        if (typeof fallback === 'string') {
+          next[key] = typeof source[key] === 'string' ? source[key] : fallback
+          continue
+        }
+        next[key] = typeof source[key] === 'number' && Number.isFinite(source[key]) ? source[key] : fallback
       }
       return next
+    }
+
+    /** '#rgb' / '#rrggbb' to [r, g, b], or undefined. */
+    function hexToRgb(value) {
+      if (typeof value !== 'string') return undefined
+      const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim())
+      if (match === null) return undefined
+      let hex = match[1]
+      if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+      return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]
     }
 
     /**
@@ -217,21 +243,25 @@ window.__ModuleLoader__.load({
       const glowX = Math.cos(angle(s.glowAngle)) * s.glowDistance
       const glowY = Math.sin(angle(s.glowAngle)) * s.glowDistance
       const a = alpha(s.shadowOpacity)
+      const rgb = hexToRgb(s.shadowColor) ?? [0, 0, 0]
+      const shadowColor = (value) => 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha(value) + ')'
       const shadow = [
-        round(shadowX * 0.2) + 'px ' + round(shadowY * 0.2) + 'px ' + round(s.shadowBlur * 0.1) + 'px ' + round(s.shadowSpread * 0.3) + 'px rgba(15, 23, 42, ' + alpha(a * 0.7) + ')',
-        round(shadowX) + 'px ' + round(shadowY) + 'px ' + s.shadowBlur + 'px ' + s.shadowSpread + 'px rgba(15, 23, 42, ' + a + ')',
-        round(shadowX * 2.4) + 'px ' + round(shadowY * 2.4) + 'px ' + round(s.shadowBlur * 2.4) + 'px ' + round(s.shadowSpread * 2) + 'px rgba(15, 23, 42, ' + alpha(a * 0.7) + ')',
+        round(shadowX * 0.2) + 'px ' + round(shadowY * 0.2) + 'px ' + round(s.shadowBlur * 0.1) + 'px ' + round(s.shadowSpread * 0.3) + 'px ' + shadowColor(a * 0.7),
+        round(shadowX) + 'px ' + round(shadowY) + 'px ' + s.shadowBlur + 'px ' + s.shadowSpread + 'px ' + shadowColor(a),
+        round(shadowX * 2.4) + 'px ' + round(shadowY * 2.4) + 'px ' + round(s.shadowBlur * 2.4) + 'px ' + round(s.shadowSpread * 2) + 'px ' + shadowColor(a * 0.7),
       ].join(', ')
       const shadowHover = [
-        round(shadowX * 0.25) + 'px ' + round(shadowY * 0.25) + 'px ' + round(s.shadowBlur * 0.15) + 'px ' + round(s.shadowSpread * 0.4) + 'px rgba(15, 23, 42, ' + alpha(a * 0.85) + ')',
-        round(shadowX * 1.15) + 'px ' + round(shadowY * 1.15) + 'px ' + round(s.shadowBlur * 1.2) + 'px ' + round(s.shadowSpread * 1.1) + 'px rgba(15, 23, 42, ' + alpha(a * 1.25) + ')',
-        round(shadowX * 2.7) + 'px ' + round(shadowY * 2.7) + 'px ' + round(s.shadowBlur * 2.7) + 'px ' + round(s.shadowSpread * 2.2) + 'px rgba(15, 23, 42, ' + alpha(a * 0.85) + ')',
+        round(shadowX * 0.25) + 'px ' + round(shadowY * 0.25) + 'px ' + round(s.shadowBlur * 0.15) + 'px ' + round(s.shadowSpread * 0.4) + 'px ' + shadowColor(a * 0.85),
+        round(shadowX * 1.15) + 'px ' + round(shadowY * 1.15) + 'px ' + round(s.shadowBlur * 1.2) + 'px ' + round(s.shadowSpread * 1.1) + 'px ' + shadowColor(a * 1.25),
+        round(shadowX * 2.7) + 'px ' + round(shadowY * 2.7) + 'px ' + round(s.shadowBlur * 2.7) + 'px ' + round(s.shadowSpread * 2.2) + 'px ' + shadowColor(a * 0.85),
       ].join(', ')
       const g = alpha(s.glowOpacity)
       const ring = Math.round(g * 157)
       const inner = Math.round(g * 71)
       const outer = Math.round(g * 100)
-      const accent = 'var(--dsh-notice-accent, #7aaaff)'
+      const accent = hexToRgb(s.glowColor) === undefined
+        ? 'var(--dsh-notice-accent, var(--dsw-alias-state-business-primary, #2f7fd1))'
+        : s.glowColor
       const glow = [
         'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + ring + '%, transparent)',
         'inset 0 0 ' + round(s.glowBlur * 1.6) + 'px color-mix(in srgb, ' + accent + ' ' + inner + '%, transparent)',
@@ -1099,6 +1129,30 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       )
     }
 
+    /** One optional colour field with a "use default" action. */
+    function ColorRow({ label, hint, value, fallback, onChange, onDefault, t }) {
+      const shown = value === '' ? fallback : value
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 } },
+          h('span', { style: { flex: 1, color: 'var(--dsw-alias-label-primary)' } }, label),
+          h('input', {
+            type: 'color', value: shown,
+            onChange: (event) => onChange(event.target.value),
+            style: { width: 34, height: 24, padding: 0, border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'transparent', cursor: 'pointer' },
+            'aria-label': label,
+          }),
+          h('span', { style: { width: 70, fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontFamily: 'ui-monospace, monospace' } },
+            value === '' ? t('settings.colorDefault') : value),
+          h('button', {
+            type: 'button',
+            onClick: onDefault,
+            style: { font: 'inherit', fontSize: 11, padding: '2px 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' },
+          }, t('settings.useDefault')),
+        ),
+        h('div', { style: { fontSize: 10.5, color: 'var(--dsw-alias-label-secondary)', opacity: 0.8 } }, hint),
+      )
+    }
+
     /** One titled card on the settings page. */
     function SettingGroup({ title, children }) {
       return h('section', {
@@ -1221,10 +1275,22 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         error === '' ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, error),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 } },
           h(SettingGroup, { title: t('settings.shadow') },
+            h(ColorRow, {
+              label: t('settings.shadowColor'), hint: t('settings.shadowColorHint'),
+              value: draft.shadowColor, fallback: '#000000', t,
+              onChange: (value) => update('shadowColor', value),
+              onDefault: () => update('shadowColor', ''),
+            }),
             row('shadowAngle', 0, 360, 1), row('shadowDistance', 0, 64, 1),
             row('shadowSpread', -24, 24, 1), row('shadowBlur', 0, 100, 1),
             row('shadowOpacity', 0, 1, 0.01)),
           h(SettingGroup, { title: t('settings.glow') },
+            h(ColorRow, {
+              label: t('settings.glowColor'), hint: t('settings.glowColorHint'),
+              value: draft.glowColor, fallback: '#2f7fd1', t,
+              onChange: (value) => update('glowColor', value),
+              onDefault: () => update('glowColor', ''),
+            }),
             row('glowAngle', 0, 360, 1), row('glowDistance', 0, 64, 1),
             row('glowSpread', -24, 24, 1), row('glowBlur', 0, 100, 1),
             row('glowOpacity', 0, 1, 0.01)),

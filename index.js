@@ -74,6 +74,8 @@ const SETTINGS_DEFAULTS = Object.freeze({
   glowSpread: 0,
   glowBlur: 14,
   glowOpacity: 0.14,
+  shadowColor: '',
+  glowColor: '',
   cardMaxWidth: 360,
   radius: 14,
   cardPadding: 10,
@@ -97,6 +99,8 @@ const SETTINGS_SPEC = Object.freeze({
   glowSpread: { min: -24, max: 24, integer: true },
   glowBlur: { min: 0, max: 100, integer: true },
   glowOpacity: { min: 0, max: 1, integer: false },
+  shadowColor: { kind: 'color' },
+  glowColor: { kind: 'color' },
   cardMaxWidth: { min: 220, max: 600, integer: true },
   radius: { min: 0, max: 32, integer: true },
   cardPadding: { min: 4, max: 24, integer: true },
@@ -118,6 +122,13 @@ function normalizeSettings(raw) {
   const source = raw !== null && typeof raw === 'object' ? raw : {}
   const next = {}
   for (const [key, spec] of Object.entries(SETTINGS_SPEC)) {
+    if (spec.kind === 'color') {
+      const raw = typeof source[key] === 'string' ? source[key].trim() : ''
+      next[key] = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw)
+        ? raw
+        : SETTINGS_DEFAULTS[key]
+      continue
+    }
     const candidate = typeof source[key] === 'number' && Number.isFinite(source[key])
       ? source[key]
       : SETTINGS_DEFAULTS[key]
