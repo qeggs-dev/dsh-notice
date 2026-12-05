@@ -51,7 +51,7 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
   longer lists it.
 - `operation_notice` asks for approval; when the decision is not `allowed-once`
   the result says so and the notice remains.
-- **Settings → Notice cards** opens the appearance page: a radial dial sets shadow/glow direction and distance, sliders tune the rest, and the preview is pinned on top with light and dark backdrops while only the parameters scroll; changes update open cards immediately and survive a restart; the colour fields default to black (shadow) and the notice accent (glow), and **Default** clears a custom colour. **Restore defaults** resets everything. Those are global defaults — a `notice` call (or `ctx.notice.create`) can pass `shadowColor` / `glowColor` to override one card.
+- **Settings → Notice cards** opens the appearance page: a radial dial sets shadow/glow direction and distance, switch-style grey tracks tune the rest (white thumb in dark mode), and the preview is pinned on top with light and dark backdrops while only the parameters scroll; changes update open cards immediately and survive a restart; the colour fields default to black (shadow) and the notice accent (glow), and **Default** clears a custom colour. **Restore defaults** resets everything. Those are global defaults — a `notice` call (or `ctx.notice.create`) can pass `shadowColor` / `glowColor` to override one card.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.
 
 ## Plugin API

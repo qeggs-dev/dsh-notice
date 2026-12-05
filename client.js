@@ -1117,7 +1117,101 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       )
     }
 
-    /** One slider + number pair used by the settings page. */
+    /**
+     * A rounded track with decorative ticks; drag anywhere on it to set the value.
+     *
+     * @param {{ label: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void }} props - range description and writer.
+     * @returns {object} React element.
+     */
+    function SettingTrack({ label, value, min, max, step, onChange }) {
+      const ref = useRef(null)
+      const [dragging, setDragging] = useState(false)
+      const [focused, setFocused] = useState(false)
+      const ratio = max === min ? 0 : Math.min(1, Math.max(0, (value - min) / (max - min)))
+      const percent = ratio * 100
+      const quantize = (raw) => Math.min(max, Math.max(min, Math.round(raw / step) * step))
+      const apply = (clientX) => {
+        const node = ref.current
+        if (node === null) return
+        const rect = node.getBoundingClientRect()
+        onChange(quantize(min + ((clientX - rect.left) / rect.width) * (max - min)))
+      }
+      const start = (event) => {
+        event.preventDefault()
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        } catch {
+          // Synthetic pointers have no capture target.
+        }
+        setDragging(true)
+        apply(event.clientX)
+      }
+      const move = (event) => {
+        if (dragging) apply(event.clientX)
+      }
+      const stop = () => setDragging(false)
+      const press = (event) => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') { event.preventDefault(); onChange(quantize(value - step)) }
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') { event.preventDefault(); onChange(quantize(value + step)) }
+        else if (event.key === 'Home') { event.preventDefault(); onChange(min) }
+        else if (event.key === 'End') { event.preventDefault(); onChange(max) }
+      }
+      const ticks = 21
+      const tickColor = 'color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 45%, transparent)'
+      return h('div', {
+        ref,
+        role: 'slider',
+        tabIndex: 0,
+        'aria-label': label,
+        'aria-valuemin': min,
+        'aria-valuemax': max,
+        'aria-valuenow': value,
+        onPointerDown: start,
+        onPointerMove: move,
+        onPointerUp: stop,
+        onPointerCancel: stop,
+        onKeyDown: press,
+        onFocus: () => setFocused(true),
+        onBlur: () => setFocused(false),
+        style: {
+          position: 'relative', flex: 1, height: 20, borderRadius: 10,
+          cursor: dragging ? 'grabbing' : 'pointer', touchAction: 'none', outline: 'none', overflow: 'hidden',
+          background: 'color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 13%, transparent)',
+          boxShadow: focused
+            ? '0 0 0 2px color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 55%, transparent)'
+            : 'inset 0 1px 2px rgba(0, 0, 0, 0.06)',
+        },
+      },
+      h('div', {
+        style: {
+          position: 'absolute', left: 0, top: 0, bottom: 0, width: percent + '%',
+          borderRadius: 10,
+          background: 'linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 36%, #000000), color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 50%, #000000))',
+        },
+      }),
+      h('div', {
+        style: {
+          position: 'absolute', left: 8, right: 8, top: 6, bottom: 6,
+          display: 'flex', justifyContent: 'space-between', pointerEvents: 'none',
+        },
+      },
+      Array.from({ length: ticks }, (_, index) => h('div', {
+        key: index,
+        style: { width: 1, borderRadius: 1, background: tickColor },
+      }))),
+      h('div', {
+        style: {
+          position: 'absolute', top: 3, bottom: 3,
+          left: 'clamp(1px, calc(' + percent + '% - 7px), calc(100% - 15px))',
+          width: 14, borderRadius: '50%',
+          background: '#ffffff',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)',
+          pointerEvents: 'none',
+        },
+      }))
+    }
+
+    /** One custom track + number pair used by the settings page. */
     function SettingRow({ label, value, min, max, step, onChange }) {
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 } },
@@ -1125,12 +1219,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, String(value)),
         ),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          h('input', {
-            type: 'range', min, max, step, value,
-            onChange: (event) => onChange(Number(event.target.value)),
-            style: { flex: 1, accentColor: 'var(--dsw-alias-state-business-primary)' },
-            'aria-label': label,
-          }),
+          h(SettingTrack, { label, value, min, max, step, onChange }),
           h('input', {
             type: 'number', min, max, step, value,
             onChange: (event) => {
@@ -1249,7 +1338,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           style: {
             position: 'relative', width: size, height: size, borderRadius: '50%',
             cursor: dragging ? 'grabbing' : 'pointer', touchAction: 'none', outline: 'none',
-            background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--dsh-notice-accent, #2f7fd1) 9%, transparent), transparent 70%), var(--dsw-alias-bg-layer-1)',
+            background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 8%, transparent), transparent 70%), var(--dsw-alias-bg-layer-1)',
             border: '1px solid var(--dsw-alias-border-l2)',
             boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.08)',
           },
@@ -1263,21 +1352,22 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             left: center + Math.cos(radians) * (radius + 8) - 3,
             top: center + Math.sin(radians) * (radius + 8) - 3,
             width: 6, height: 6, borderRadius: '50%', pointerEvents: 'none',
-            background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f7fd1) 50%, transparent)',
+            background: 'color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 45%, transparent)',
           },
         }),
         ratio <= 0.02 ? null : h('div', {
           style: {
             position: 'absolute', left: center, top: center - 1, width: radius * ratio, height: 2,
-            borderRadius: 2, background: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
+            borderRadius: 2, background: 'var(--dsw-alias-label-secondary, #6b7280)',
             transformOrigin: '0 50%', transform: 'rotate(' + angle + 'deg)', pointerEvents: 'none',
           },
         }),
         h('div', {
           style: {
-            position: 'absolute', left: handleX, top: handleY, width: 14, height: 14, marginLeft: -7, marginTop: -7,
-            borderRadius: '50%', background: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
-            border: '2px solid #ffffff', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.3)', pointerEvents: 'none',
+            position: 'absolute', left: handleX, top: handleY, width: 16, height: 16, marginLeft: -8, marginTop: -8,
+            borderRadius: '50%', background: '#ffffff',
+            border: '3px solid var(--dsw-alias-label-secondary, #6b7280)',
+            boxShadow: '0 1px 4px rgba(0, 0, 0, 0.25)', pointerEvents: 'none',
           },
         })),
         h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
@@ -1386,7 +1476,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           color: dark ? '#f5f5f5' : '#1f1f1f',
           border: '1px solid ' + (dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'),
           boxShadow: dark ? vars['--dsh-notice-glow'] : vars['--dsh-notice-shadow'],
-          '--dsh-notice-accent': 'var(--dsw-alias-state-business-primary)',
+          '--dsh-notice-accent': 'var(--dsw-alias-label-secondary, #8a8f98)',
         },
       },
       h('div', { style: { fontSize: 13, fontWeight: 600 } }, t('settings.preview')),
@@ -1439,7 +1529,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           h(SettingGroup, { title: t('settings.glow') },
             h(ColorRow, {
               label: t('settings.glowColor'), hint: t('settings.glowColorHint'),
-              value: draft.glowColor, fallback: '#2f7fd1', t,
+              value: draft.glowColor, fallback: '#8a8f98', t,
               onChange: (value) => update('glowColor', value),
               onDefault: () => update('glowColor', ''),
             }),
