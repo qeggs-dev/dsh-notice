@@ -657,13 +657,13 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
 `
 
     /** A small bell that inherits `currentColor`. */
-    function BellGlyph({ color }) {
+    function BellGlyph({ color, size = 14 }) {
       return h(
         'svg',
         {
           viewBox: '0 0 16 16',
-          width: 14,
-          height: 14,
+          width: size,
+          height: size,
           'aria-hidden': true,
           style: { display: 'block', flex: 'none', color },
         },
@@ -1967,7 +1967,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         ))
         ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
           { name: 'settings.section.icon', id: 'notice-cards', order: 30, label: () => t('settings.section') },
-          () => h(BellGlyph, { color: 'currentColor' }),
+          () => h(BellGlyph, { color: 'currentColor', size: 16 }),
         ))
       },
     }
