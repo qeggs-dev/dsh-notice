@@ -205,6 +205,18 @@ function clip(text, max) {
  * @param {unknown} value - model-supplied colour.
  * @returns {string} the normalized colour, or an empty string when invalid.
  */
+/**
+ * Accept only a hex colour; anything else means "use the default".
+ *
+ * @param {unknown} value - model-supplied colour.
+ * @returns {string} the hex colour, or an empty string.
+ */
+function cleanHex(value) {
+  if (typeof value !== 'string') return ''
+  const text = value.trim()
+  return HEX_COLOR.test(text) ? text : ''
+}
+
 function cleanColor(value) {
   if (typeof value !== 'string') return ''
   const text = value.trim()
@@ -573,6 +585,8 @@ export function apply(ctx) {
       title: notice.title,
       text: notice.notice,
       color: notice.color,
+      shadowColor: notice.shadowColor,
+      glowColor: notice.glowColor,
       sessionId: notice.sessionId,
       sessionTitle: notice.sessionTitle,
       timeout: notice.timeout,
@@ -988,7 +1002,7 @@ export function apply(ctx) {
     name: 'notice',
     description: `Show a notice card in the top-left corner of the conversation window in the DSH Web UI. The card names the Session that raised it (id and title) and stays until the user acts: clicking it jumps to that Session, dragging it left dismisses it, right-clicking opens a reply box. Each reaction is recorded in that same Session as context, so you learn whether the user opened, ignored, or answered the notice.
 
-Add \`actions\` for a few labelled buttons, or \`questions\` for one-option-per-question choices: clicking a button or submitting answers closes the notice, records the user's response, and wakes this Session so you can continue with it.
+Add \`actions\` for a few labelled buttons, or \`questions\` for one-option-per-question choices: clicking a button or submitting answers closes the notice, records the user's response, and wakes this Session so you can continue with it. A notice may also pass \`shadowColor\` or \`glowColor\` (hex) to override the card's effect colours for that one card; omitted they use the global Settings values (black shadow, accent glow).
 
 The call returns as soon as the notice is stored; it does not wait for the user. If no page is open, the notice is kept and appears when one opens. With \`timeout\`, an untouched card closes itself after that many seconds and records a timeout result in the same Session, so you can tell "no reaction" apart from "ignored".`,
     parameters: {
@@ -1011,6 +1025,14 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         color: {
           type: 'string',
           description: 'Accent colour: INFO, SUCCESS, WARN, ERROR, or a hex colour such as #2f7fd1. Defaults to INFO.',
+        },
+        shadowColor: {
+          type: 'string',
+          description: 'Optional shadow colour for this card as a hex value such as #000000. Omit to use the global Settings shadow colour (black unless changed there).',
+        },
+        glowColor: {
+          type: 'string',
+          description: 'Optional glow colour for this card as a hex value such as #7aaaff. Omit to use the card accent (the notice colour), which follows the theme.',
         },
         timeout: {
           type: 'integer',
@@ -1116,6 +1138,16 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         throw new Error('`color` must be a hex colour (such as #2f7fd1) or one of INFO / SUCCESS / WARN / ERROR.')
       }
 
+      const rawShadow = typeof args?.shadowColor === 'string' ? args.shadowColor.trim() : ''
+      const shadowColor = rawShadow === '' ? '' : cleanHex(rawShadow)
+      if (rawShadow !== '' && shadowColor === '') {
+        throw new Error('`shadowColor` must be a hex colour such as #000000.')
+      }
+      const rawGlow = typeof args?.glowColor === 'string' ? args.glowColor.trim() : ''
+      const glowColor = rawGlow === '' ? '' : cleanHex(rawGlow)
+      if (rawGlow !== '' && glowColor === '') {
+        throw new Error('`glowColor` must be a hex colour such as #7aaaff.')
+      }
       const title = cleanText(args?.title, MAX_TITLE)
       const rawTimeout = typeof args?.timeout === 'number' && Number.isFinite(args.timeout) ? Math.round(args.timeout) : 0
       const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
@@ -1136,6 +1168,8 @@ The call returns as soon as the notice is stored; it does not wait for the user.
         title,
         notice: body,
         color,
+        shadowColor,
+        glowColor,
         sessionId,
         sessionTitle,
         timeout,
@@ -1407,6 +1441,8 @@ The call returns as soon as the notice is stored; it does not wait for the user.
    * @param {string} options.notice - card body (required).
    * @param {string} [options.title] - card title.
    * @param {string} [options.color] - INFO | SUCCESS | WARN | ERROR | #rrggbb.
+   * @param {string} [options.shadowColor] - optional per-card shadow colour (hex).
+   * @param {string} [options.glowColor] - optional per-card glow colour (hex).
    * @param {number} [options.timeout] - seconds before it closes itself.
    * @param {Array<object>} [options.actions] - custom buttons.
    * @param {Array<object>} [options.questions] - one-option-per-question choices.
@@ -1425,6 +1461,16 @@ The call returns as soon as the notice is stored; it does not wait for the user.
     if (color === '') throw new Error('notice.create: `color` must be a preset or a hex colour.')
     const rawTimeout = typeof value.timeout === 'number' && Number.isFinite(value.timeout) ? Math.round(value.timeout) : 0
     const timeout = Math.max(0, Math.min(rawTimeout, MAX_TIMEOUT))
+    const rawShadow = typeof value.shadowColor === 'string' ? value.shadowColor.trim() : ''
+    const shadowColor = rawShadow === '' ? '' : cleanHex(rawShadow)
+    if (rawShadow !== '' && shadowColor === '') {
+      throw new Error('notice.create: `shadowColor` must be a hex colour.')
+    }
+    const rawGlow = typeof value.glowColor === 'string' ? value.glowColor.trim() : ''
+    const glowColor = rawGlow === '' ? '' : cleanHex(rawGlow)
+    if (rawGlow !== '' && glowColor === '') {
+      throw new Error('notice.create: `glowColor` must be a hex colour.')
+    }
     const actions = cleanActions(value.actions)
     if (Array.isArray(value.actions) && value.actions.length > 0 && actions.length === 0) {
       throw new Error('notice.create: `actions` needs at least one button with a non-empty label.')
@@ -1445,6 +1491,8 @@ The call returns as soon as the notice is stored; it does not wait for the user.
       title,
       notice: body,
       color,
+      shadowColor,
+      glowColor,
       sessionId,
       sessionTitle,
       timeout,

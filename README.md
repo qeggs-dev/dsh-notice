@@ -12,6 +12,8 @@ notice(
   notice: string,        // required: card body, up to 4000 characters
   title?: string,        // card title, up to 120 characters
   color?: string,        // INFO | SUCCESS | WARN | ERROR | #rrggbb
+  shadowColor?: string,  // optional per-card shadow colour (hex); default black
+  glowColor?: string,    // optional per-card glow colour (hex); default the card accent
   timeout?: number,      // seconds without a reaction before the card closes itself
   actions?: Array<{ id?: string, label: string, variant?: 'default' | 'primary' | 'danger' }>,
   questions?: Array<{ id?: string, prompt: string, options: Array<{ id?: string, label: string }> }>
@@ -64,7 +66,7 @@ card below moves up instead of jumping. Both respect
 - **Light shadow** and **Dark glow** — direction (degrees), distance, spread, size (blur), opacity and an optional colour; the shadow is black and the glow follows the notice accent unless a colour is chosen. A live preview shows both palettes.
 - **Layout & motion** — max width, corner radius, card padding, stack gap, layer padding, backdrop blur, enter/exit duration and countdown bar height.
 
-Changes apply live to every open page (the Host broadcasts the saved values over the same SSE stream) and persist in `$DSH_HOME/plugin-data/dsh-notice.json`. **Restore defaults** resets every value.
+These are the global defaults shown for reference: every notice uses them unless its own `shadowColor` / `glowColor` (tool or `ctx.notice.create`) overrides the effect colour for that card. Changes apply live to every open page (the Host broadcasts the saved values over the same SSE stream) and persist in `$DSH_HOME/plugin-data/dsh-notice.json`. **Restore defaults** resets every value.
 
 Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
 originating Session:

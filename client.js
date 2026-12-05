@@ -233,8 +233,10 @@ window.__ModuleLoader__.load({
      * Direction + distance become the offset; spread and size keep their CSS
      * meanings. Light gets a three-layer shadow, dark an accent glow.
      */
-    function settingsVars(raw) {
+    function settingsVars(raw, overrides) {
       const s = settingsOf(raw)
+      const cardShadow = typeof overrides?.shadowColor === 'string' ? overrides.shadowColor : ''
+      const cardGlow = typeof overrides?.glowColor === 'string' ? overrides.glowColor : ''
       const round = (value) => Math.round(value * 10) / 10
       const alpha = (value) => Math.max(0, Math.min(1, Math.round(value * 100) / 100))
       const angle = (deg) => (deg * Math.PI) / 180
@@ -243,7 +245,7 @@ window.__ModuleLoader__.load({
       const glowX = Math.cos(angle(s.glowAngle)) * s.glowDistance
       const glowY = Math.sin(angle(s.glowAngle)) * s.glowDistance
       const a = alpha(s.shadowOpacity)
-      const rgb = hexToRgb(s.shadowColor) ?? [0, 0, 0]
+      const rgb = hexToRgb(cardShadow) ?? hexToRgb(s.shadowColor) ?? [0, 0, 0]
       const shadowColor = (value) => 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha(value) + ')'
       const shadow = [
         round(shadowX * 0.2) + 'px ' + round(shadowY * 0.2) + 'px ' + round(s.shadowBlur * 0.1) + 'px ' + round(s.shadowSpread * 0.3) + 'px ' + shadowColor(a * 0.7),
@@ -259,9 +261,11 @@ window.__ModuleLoader__.load({
       const ring = Math.round(g * 157)
       const inner = Math.round(g * 71)
       const outer = Math.round(g * 100)
-      const accent = hexToRgb(s.glowColor) === undefined
-        ? 'var(--dsh-notice-accent, var(--dsw-alias-state-business-primary, #2f7fd1))'
-        : s.glowColor
+      const accent = hexToRgb(cardGlow) !== undefined
+        ? cardGlow
+        : hexToRgb(s.glowColor) === undefined
+          ? 'var(--dsh-notice-accent, var(--dsw-alias-state-business-primary, #2f7fd1))'
+          : s.glowColor
       const glow = [
         'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + ring + '%, transparent)',
         'inset 0 0 ' + round(s.glowBlur * 1.6) + 'px color-mix(in srgb, ' + accent + ' ' + inner + '%, transparent)',
@@ -319,6 +323,8 @@ window.__ModuleLoader__.load({
         title: typeof value.title === 'string' ? value.title : '',
         text: typeof value.text === 'string' ? value.text : '',
         color: typeof value.color === 'string' ? value.color : 'INFO',
+        shadowColor: typeof value.shadowColor === 'string' ? value.shadowColor : '',
+        glowColor: typeof value.glowColor === 'string' ? value.glowColor : '',
         sessionId: typeof value.sessionId === 'string' ? value.sessionId : '',
         sessionTitle: typeof value.sessionTitle === 'string' ? value.sessionTitle : '',
         timeout: typeof value.timeout === 'number' ? value.timeout : 0,
@@ -613,7 +619,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
      * @param {object} props - card props supplied by the layer.
      * @returns {object} React element.
      */
-    function NoticeCard({ card, t, onOpen, onDismiss, onReply, onToggleReply, onDraft, onAction, onAnswer, openSession }) {
+    function NoticeCard({ card, settings, t, onOpen, onDismiss, onReply, onToggleReply, onDraft, onAction, onAnswer, openSession }) {
       const [offset, setOffset] = useState(0)
       const [dragging, setDragging] = useState(false)
       const [answers, setAnswers] = useState({})
@@ -622,6 +628,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       const replyRef = useRef(null)
       const notice = card.notice
       const accent = accentOf(notice.color)
+      const themeVars = settingsVars(settings, notice)
       const title = notice.title === '' ? t('defaultTitle') : notice.title
       const sessionTitle = notice.sessionTitle === '' ? t('untitled') : notice.sessionTitle
       const timed = notice.timeout > 0 && notice.expiresAt > 0
@@ -771,6 +778,10 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         // `--dsw-alias-bg-overlay` is an overlay scrim, not a surface, and is a
         // mid grey in the dark palette. Only the accent is per notice.
         '--dsh-notice-accent': accent,
+        '--dsh-notice-shadow': themeVars['--dsh-notice-shadow'],
+        '--dsh-notice-shadow-hover': themeVars['--dsh-notice-shadow-hover'],
+        '--dsh-notice-glow': themeVars['--dsh-notice-glow'],
+        '--dsh-notice-glow-hover': themeVars['--dsh-notice-glow-hover'],
         transform: card.leaving ? 'translateX(-120%)' : `translateX(${String(offset)}px)`,
         opacity: card.leaving ? 0 : 1,
         transition: dragging ? 'none' : 'transform var(--dsh-notice-exit, 200ms) ease, opacity var(--dsh-notice-exit, 200ms) ease',
@@ -1264,15 +1275,26 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       }
 
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 } },
-          h('div', { style: { fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.intro')),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flex: 'none' } },
-            status === 'idle' ? null : h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
-              status === 'saving' ? t('settings.saving') : t('settings.saved')),
-            h('button', { type: 'button', onClick: reset, style: resetStyle }, t('settings.reset')),
+        h('div', {
+          style: {
+            position: 'sticky', top: 0, zIndex: 3,
+            background: 'var(--dsw-alias-bg-layer-2, #ffffff)',
+            paddingBottom: 12,
+            display: 'flex', flexDirection: 'column', gap: 10,
+          },
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 } },
+            h('div', { style: { fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.intro')),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flex: 'none' } },
+              status === 'idle' ? null : h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+                status === 'saving' ? t('settings.saving') : t('settings.saved')),
+              h('button', { type: 'button', onClick: reset, style: resetStyle }, t('settings.reset')),
+            ),
           ),
+          error === '' ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, error),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' } },
+            preview(false), preview(true)),
         ),
-        error === '' ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, error),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 } },
           h(SettingGroup, { title: t('settings.shadow') },
             h(ColorRow, {
@@ -1301,8 +1323,6 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             row('enterMs', 0, 1200, 10), row('exitMs', 0, 1200, 10),
             row('timerHeight', 1, 8, 1)),
         ),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' } },
-          preview(false), preview(true)),
       )
     }
 
@@ -1577,6 +1597,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
               { className: 'dsh-notice-slot-inner' },
               h(NoticeCard, {
                 card,
+                settings,
                 t,
                 openSession,
                 onOpen: open,
