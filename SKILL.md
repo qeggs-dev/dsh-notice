@@ -73,4 +73,4 @@ service: `inject: ['notice']`, then
 `const { id, result } = ctx.notice.create({ notice, title, color, timeout, actions, questions, sessionId, backgroundImage, backgroundBlur, backgroundExposure, backgroundFit, backgroundAlign })`
 and `await result`. The background options behave exactly as the tool's: only
 `http(s)` or `data:image/...` URLs are accepted, blur clamps to 0-40 px and
-exposure to 0.2-2. See the package README for the outcome fields.
+exposure to 0.2-2. See docs/api.md in the repository for the outcome fields.
