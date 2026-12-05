@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({
       'settings.previewLightStage': 'Light backdrop',
       'settings.previewDarkStage': 'Dark backdrop',
       'settings.dial': 'Direction & distance',
-      'settings.dialHint': 'Drag the disc: angle sets the direction, radius the distance.',
+      'settings.dialHint': 'Drag the disc: angle sets the direction, radius the distance. Right-click undoes the last drag.',
     }
     const ZH = {
       defaultTitle: '通知',
@@ -151,7 +151,7 @@ window.__ModuleLoader__.load({
       'settings.previewLightStage': '浅色背景',
       'settings.previewDarkStage': '深色背景',
       'settings.dial': '方向与距离',
-      'settings.dialHint': '拖动圆盘：角度定方向，半径定距离。',
+      'settings.dialHint': '拖动圆盘：角度定方向，半径定距离；右键撤回上次拖动。',
     }
 
     /**
@@ -204,8 +204,10 @@ window.__ModuleLoader__.load({
 
     /** Mirrors the Host defaults; the Host is authoritative and sends the saved values. */
     const SETTINGS_DEFAULTS = {
-      shadowAngle: 90, shadowDistance: 8, shadowSpread: 0, shadowBlur: 20, shadowOpacity: 0.14,
-      glowAngle: 0, glowDistance: 0, glowSpread: 0, glowBlur: 14, glowOpacity: 0.14,
+      shadowAngle: 90, shadowDistance: 8, shadowAnglePrev: 90, shadowDistancePrev: 8,
+      shadowSpread: 0, shadowBlur: 20, shadowOpacity: 0.14,
+      glowAngle: 0, glowDistance: 0, glowAnglePrev: 0, glowDistancePrev: 0,
+      glowSpread: 0, glowBlur: 14, glowOpacity: 0.14,
       shadowColor: '', glowColor: '',
       cardMaxWidth: 360, radius: 14, cardPadding: 10, gap: 10, layerPadding: 14,
       backdropBlur: 40, enterMs: 240, exitMs: 220, timerHeight: 2,
@@ -252,40 +254,29 @@ window.__ModuleLoader__.load({
       const shadowY = Math.sin(angle(s.shadowAngle)) * s.shadowDistance
       const glowX = Math.cos(angle(s.glowAngle)) * s.glowDistance
       const glowY = Math.sin(angle(s.glowAngle)) * s.glowDistance
-      const a = alpha(s.shadowOpacity)
-      const rgb = hexToRgb(cardShadow) ?? hexToRgb(s.shadowColor) ?? [0, 0, 0]
-      const shadowColor = (value) => 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha(value) + ')'
-      const shadow = [
-        round(shadowX * 0.2) + 'px ' + round(shadowY * 0.2) + 'px ' + round(s.shadowBlur * 0.1) + 'px ' + round(s.shadowSpread * 0.3) + 'px ' + shadowColor(a * 0.7),
-        round(shadowX) + 'px ' + round(shadowY) + 'px ' + s.shadowBlur + 'px ' + s.shadowSpread + 'px ' + shadowColor(a),
-        round(shadowX * 2.4) + 'px ' + round(shadowY * 2.4) + 'px ' + round(s.shadowBlur * 2.4) + 'px ' + round(s.shadowSpread * 2) + 'px ' + shadowColor(a * 0.7),
-      ].join(', ')
-      const shadowHover = [
-        round(shadowX * 0.25) + 'px ' + round(shadowY * 0.25) + 'px ' + round(s.shadowBlur * 0.15) + 'px ' + round(s.shadowSpread * 0.4) + 'px ' + shadowColor(a * 0.85),
-        round(shadowX * 1.15) + 'px ' + round(shadowY * 1.15) + 'px ' + round(s.shadowBlur * 1.2) + 'px ' + round(s.shadowSpread * 1.1) + 'px ' + shadowColor(a * 1.25),
-        round(shadowX * 2.7) + 'px ' + round(shadowY * 2.7) + 'px ' + round(s.shadowBlur * 2.7) + 'px ' + round(s.shadowSpread * 2.2) + 'px ' + shadowColor(a * 0.85),
-      ].join(', ')
-      const g = alpha(s.glowOpacity)
-      const ring = Math.round(g * 157)
-      const inner = Math.round(g * 71)
-      const outer = Math.round(g * 100)
-      const accent = hexToRgb(cardGlow) !== undefined
+      const shadowColor = hexToRgb(cardShadow) !== undefined
+        ? cardShadow
+        : hexToRgb(s.shadowColor) !== undefined
+          ? s.shadowColor
+          : '#000000'
+      const glowColor = hexToRgb(cardGlow) !== undefined
         ? cardGlow
-        : hexToRgb(s.glowColor) === undefined
-          ? 'var(--dsh-notice-accent, var(--dsw-alias-state-business-primary, #2f7fd1))'
-          : s.glowColor
-      const glow = [
-        'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + ring + '%, transparent)',
-        'inset 0 0 ' + round(s.glowBlur * 1.6) + 'px color-mix(in srgb, ' + accent + ' ' + inner + '%, transparent)',
-        round(glowX) + 'px ' + round(glowY) + 'px ' + s.glowBlur + 'px ' + s.glowSpread + 'px color-mix(in srgb, ' + accent + ' ' + outer + '%, transparent)',
-        '0 10px 28px rgba(0, 0, 0, 0.5)',
-      ].join(', ')
-      const glowHover = [
-        'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + (ring + 8) + '%, transparent)',
-        'inset 0 0 ' + round(s.glowBlur * 1.9) + 'px color-mix(in srgb, ' + accent + ' ' + (inner + 4) + '%, transparent)',
-        round(glowX * 1.1) + 'px ' + round(glowY * 1.1) + 'px ' + round(s.glowBlur * 1.2) + 'px ' + round(s.glowSpread * 1.1) + 'px color-mix(in srgb, ' + accent + ' ' + Math.min(100, outer + 6) + '%, transparent)',
-        '0 14px 34px rgba(0, 0, 0, 0.55)',
-      ].join(', ')
+        : hexToRgb(s.glowColor) !== undefined
+          ? s.glowColor
+          : 'var(--dsh-notice-accent, var(--dsw-alias-state-business-primary, #2f7fd1))'
+      const buildLayers = (x, y, blur, spread, opacity, color, hover) => {
+        const factors = hover
+          ? [[0.25, 0.15, 0.4, 0.85], [1.15, 1.2, 1.1, 1.25], [2.7, 2.7, 2.2, 0.85]]
+          : [[0.2, 0.1, 0.3, 0.7], [1, 1, 1, 1], [2.4, 2.4, 2, 0.7]]
+        return factors.map(([df, bf, sf, af]) => {
+          const percent = Math.min(100, Math.round(alpha(opacity) * af * 100))
+          return round(x * df) + 'px ' + round(y * df) + 'px ' + round(blur * bf) + 'px ' + round(spread * sf) + 'px color-mix(in srgb, ' + color + ' ' + percent + '%, transparent)'
+        }).join(', ')
+      }
+      const shadow = buildLayers(shadowX, shadowY, s.shadowBlur, s.shadowSpread, alpha(s.shadowOpacity), shadowColor, false)
+      const shadowHover = buildLayers(shadowX, shadowY, s.shadowBlur, s.shadowSpread, alpha(s.shadowOpacity), shadowColor, true)
+      const glow = buildLayers(glowX, glowY, s.glowBlur, s.glowSpread, alpha(s.glowOpacity), glowColor, false)
+      const glowHover = buildLayers(glowX, glowY, s.glowBlur, s.glowSpread, alpha(s.glowOpacity), glowColor, true)
       return {
         '--dsh-notice-shadow': shadow,
         '--dsh-notice-shadow-hover': shadowHover,
@@ -1280,9 +1271,12 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
      * @param {{ label: string, angle: number, distance: number, max: number, onChange: (angle: number, distance: number) => void }} props - current values and the writer.
      * @returns {object} React element.
      */
-    function DialPad({ label, angle, distance, max, onChange }) {
+    function DialPad({ label, angle, distance, max, onChange, onRelease, onUndo }) {
       const ref = useRef(null)
       const [dragging, setDragging] = useState(false)
+      const startValue = useRef({ angle, distance })
+      const latest = useRef({ angle, distance })
+      latest.current = { angle, distance }
       const size = 136
       const radius = 52
       const center = size / 2
@@ -1303,11 +1297,13 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       }
       const start = (event) => {
         event.preventDefault()
+        if (event.pointerType === 'mouse' && event.button !== 0) return
         try {
           event.currentTarget.setPointerCapture?.(event.pointerId)
         } catch {
           // Synthetic pointers (tests) have no active capture target.
         }
+        startValue.current = { angle: latest.current.angle, distance: latest.current.distance }
         setDragging(true)
         apply(event.clientX, event.clientY)
       }
@@ -1315,7 +1311,13 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         if (!dragging) return
         apply(event.clientX, event.clientY)
       }
-      const stop = () => setDragging(false)
+      const stop = () => {
+        if (!dragging) return
+        setDragging(false)
+        if (latest.current.angle !== startValue.current.angle || latest.current.distance !== startValue.current.distance) {
+          onRelease(startValue.current.angle, startValue.current.distance)
+        }
+      }
       const press = (event) => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); onChange((angle + 355) % 360, distance) }
         else if (event.key === 'ArrowRight') { event.preventDefault(); onChange((angle + 5) % 360, distance) }
@@ -1335,6 +1337,10 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           onPointerUp: stop,
           onPointerCancel: stop,
           onKeyDown: press,
+          onContextMenu: (event) => {
+            event.preventDefault()
+            onUndo()
+          },
           style: {
             position: 'relative', width: size, height: size, borderRadius: '50%',
             cursor: dragging ? 'grabbing' : 'pointer', touchAction: 'none', outline: 'none',
@@ -1522,6 +1528,8 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             h(DialPad, {
               label: t('settings.dial'), angle: draft.shadowAngle, distance: draft.shadowDistance, max: 64,
               onChange: (angle, distance) => updateMany({ shadowAngle: angle, shadowDistance: distance }),
+              onRelease: (angle, distance) => updateMany({ shadowAnglePrev: angle, shadowDistancePrev: distance }),
+              onUndo: () => updateMany({ shadowAngle: draft.shadowAnglePrev, shadowDistance: draft.shadowDistancePrev }),
             }),
             h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.dialHint')),
             row('shadowSpread', -24, 24, 1), row('shadowBlur', 0, 100, 1),
@@ -1536,16 +1544,19 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             h(DialPad, {
               label: t('settings.dial'), angle: draft.glowAngle, distance: draft.glowDistance, max: 64,
               onChange: (angle, distance) => updateMany({ glowAngle: angle, glowDistance: distance }),
+              onRelease: (angle, distance) => updateMany({ glowAnglePrev: angle, glowDistancePrev: distance }),
+              onUndo: () => updateMany({ glowAngle: draft.glowAnglePrev, glowDistance: draft.glowDistancePrev }),
             }),
             h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.dialHint')),
             row('glowSpread', -24, 24, 1), row('glowBlur', 0, 100, 1),
             row('glowOpacity', 0, 1, 0.01)),
-          h(SettingGroup, { title: t('settings.layout') },
-            row('cardMaxWidth', 220, 600, 1), row('radius', 0, 32, 1),
-            row('cardPadding', 4, 24, 1), row('gap', 0, 32, 1),
-            row('layerPadding', 0, 40, 1), row('backdropBlur', 0, 80, 1),
-            row('enterMs', 0, 1200, 10), row('exitMs', 0, 1200, 10),
-            row('timerHeight', 1, 8, 1)),
+          h('div', { style: { gridColumn: '1 / -1' } },
+            h(SettingGroup, { title: t('settings.layout') },
+              row('cardMaxWidth', 220, 600, 1), row('radius', 0, 32, 1),
+              row('cardPadding', 4, 24, 1), row('gap', 0, 32, 1),
+              row('layerPadding', 0, 40, 1), row('backdropBlur', 0, 80, 1),
+              row('enterMs', 0, 1200, 10), row('exitMs', 0, 1200, 10),
+              row('timerHeight', 1, 8, 1))),
         ),
       )
     }
