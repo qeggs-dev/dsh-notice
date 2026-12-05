@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
 
     const STATE_PATH = '/dsh-notice/state'
+    const SETTINGS_PATH = '/dsh-notice/settings'
     const ACTION_PATH = '/dsh-notice/action'
     const EVENTS_PATH = '/dsh-notice/events'
     const NS = 'notice'
@@ -48,6 +49,39 @@ window.__ModuleLoader__.load({
       timeoutProgress: 'Time left before this notice closes',
       secondsSuffix: 's',
       sendAnswers: 'Submit answers',
+      'settings.section': 'Notice cards',
+      'settings.intro': 'Tune the card appearance; changes apply live to every open page.',
+      'settings.shadow': 'Light shadow',
+      'settings.glow': 'Dark glow',
+      'settings.layout': 'Layout & motion',
+      'settings.shadowAngle': 'Direction',
+      'settings.shadowDistance': 'Distance',
+      'settings.shadowSpread': 'Spread',
+      'settings.shadowBlur': 'Size (blur)',
+      'settings.shadowOpacity': 'Opacity',
+      'settings.glowAngle': 'Direction',
+      'settings.glowDistance': 'Distance',
+      'settings.glowSpread': 'Spread',
+      'settings.glowBlur': 'Size (blur)',
+      'settings.glowOpacity': 'Opacity',
+      'settings.cardMaxWidth': 'Max width',
+      'settings.radius': 'Corner radius',
+      'settings.cardPadding': 'Card padding',
+      'settings.gap': 'Stack gap',
+      'settings.layerPadding': 'Layer padding',
+      'settings.backdropBlur': 'Backdrop blur',
+      'settings.enterMs': 'Enter (ms)',
+      'settings.exitMs': 'Exit (ms)',
+      'settings.timerHeight': 'Timer bar height',
+      'settings.saved': 'Saved',
+      'settings.saving': 'Saving…',
+      'settings.loading': 'Loading…',
+      'settings.loadFailed': 'Could not load settings',
+      'settings.saveFailed': 'Could not save',
+      'settings.reset': 'Restore defaults',
+      'settings.preview': 'Preview',
+      'settings.previewLight': 'Light theme shadow',
+      'settings.previewDark': 'Dark theme glow',
     }
     const ZH = {
       defaultTitle: '通知',
@@ -65,6 +99,39 @@ window.__ModuleLoader__.load({
       timeoutProgress: '距离自动关闭的剩余时间',
       secondsSuffix: ' 秒',
       sendAnswers: '提交答案',
+      'settings.section': '通知卡片',
+      'settings.intro': '调整卡片外观，修改会立即应用到所有打开的页面。',
+      'settings.shadow': '亮色阴影',
+      'settings.glow': '暗色发光',
+      'settings.layout': '布局与动效',
+      'settings.shadowAngle': '方向',
+      'settings.shadowDistance': '距离',
+      'settings.shadowSpread': '拓展',
+      'settings.shadowBlur': '大小（模糊）',
+      'settings.shadowOpacity': '透明度',
+      'settings.glowAngle': '方向',
+      'settings.glowDistance': '距离',
+      'settings.glowSpread': '拓展',
+      'settings.glowBlur': '大小（模糊）',
+      'settings.glowOpacity': '透明度',
+      'settings.cardMaxWidth': '最大宽度',
+      'settings.radius': '圆角',
+      'settings.cardPadding': '卡片内边距',
+      'settings.gap': '堆叠间距',
+      'settings.layerPadding': '浮层内边距',
+      'settings.backdropBlur': '背景模糊',
+      'settings.enterMs': '入场（毫秒）',
+      'settings.exitMs': '出场（毫秒）',
+      'settings.timerHeight': '倒计时条高度',
+      'settings.saved': '已保存',
+      'settings.saving': '保存中…',
+      'settings.loading': '加载中…',
+      'settings.loadFailed': '无法加载设置',
+      'settings.saveFailed': '保存失败',
+      'settings.reset': '恢复默认',
+      'settings.preview': '预览',
+      'settings.previewLight': '亮色主题阴影',
+      'settings.previewDark': '暗色主题发光',
     }
 
     /**
@@ -113,6 +180,85 @@ window.__ModuleLoader__.load({
       SUCCESS: 'var(--dsh-notice-success, var(--dsw-alias-state-success-primary, #2f9e68))',
       WARN: 'var(--dsh-notice-warn, var(--dsw-alias-state-warn-primary, #d29404))',
       ERROR: 'var(--dsh-notice-error, var(--dsw-alias-state-error-primary, #d24b4b))',
+    }
+
+    /** Mirrors the Host defaults; the Host is authoritative and sends the saved values. */
+    const SETTINGS_DEFAULTS = {
+      shadowAngle: 90, shadowDistance: 8, shadowSpread: 0, shadowBlur: 20, shadowOpacity: 0.14,
+      glowAngle: 0, glowDistance: 0, glowSpread: 0, glowBlur: 14, glowOpacity: 0.14,
+      cardMaxWidth: 360, radius: 14, cardPadding: 10, gap: 10, layerPadding: 14,
+      backdropBlur: 40, enterMs: 240, exitMs: 220, timerHeight: 2,
+    }
+
+    /** Clamp one settings object into the accepted ranges (Host wins on save). */
+    function settingsOf(raw) {
+      const source = raw !== null && typeof raw === 'object' ? raw : {}
+      const next = {}
+      for (const [key, fallback] of Object.entries(SETTINGS_DEFAULTS)) {
+        const value = typeof source[key] === 'number' && Number.isFinite(source[key]) ? source[key] : fallback
+        next[key] = value
+      }
+      return next
+    }
+
+    /**
+     * Turn the saved numbers into the CSS variables the card reads.
+     *
+     * Direction + distance become the offset; spread and size keep their CSS
+     * meanings. Light gets a three-layer shadow, dark an accent glow.
+     */
+    function settingsVars(raw) {
+      const s = settingsOf(raw)
+      const round = (value) => Math.round(value * 10) / 10
+      const alpha = (value) => Math.max(0, Math.min(1, Math.round(value * 100) / 100))
+      const angle = (deg) => (deg * Math.PI) / 180
+      const shadowX = Math.cos(angle(s.shadowAngle)) * s.shadowDistance
+      const shadowY = Math.sin(angle(s.shadowAngle)) * s.shadowDistance
+      const glowX = Math.cos(angle(s.glowAngle)) * s.glowDistance
+      const glowY = Math.sin(angle(s.glowAngle)) * s.glowDistance
+      const a = alpha(s.shadowOpacity)
+      const shadow = [
+        round(shadowX * 0.2) + 'px ' + round(shadowY * 0.2) + 'px ' + round(s.shadowBlur * 0.1) + 'px ' + round(s.shadowSpread * 0.3) + 'px rgba(15, 23, 42, ' + alpha(a * 0.7) + ')',
+        round(shadowX) + 'px ' + round(shadowY) + 'px ' + s.shadowBlur + 'px ' + s.shadowSpread + 'px rgba(15, 23, 42, ' + a + ')',
+        round(shadowX * 2.4) + 'px ' + round(shadowY * 2.4) + 'px ' + round(s.shadowBlur * 2.4) + 'px ' + round(s.shadowSpread * 2) + 'px rgba(15, 23, 42, ' + alpha(a * 0.7) + ')',
+      ].join(', ')
+      const shadowHover = [
+        round(shadowX * 0.25) + 'px ' + round(shadowY * 0.25) + 'px ' + round(s.shadowBlur * 0.15) + 'px ' + round(s.shadowSpread * 0.4) + 'px rgba(15, 23, 42, ' + alpha(a * 0.85) + ')',
+        round(shadowX * 1.15) + 'px ' + round(shadowY * 1.15) + 'px ' + round(s.shadowBlur * 1.2) + 'px ' + round(s.shadowSpread * 1.1) + 'px rgba(15, 23, 42, ' + alpha(a * 1.25) + ')',
+        round(shadowX * 2.7) + 'px ' + round(shadowY * 2.7) + 'px ' + round(s.shadowBlur * 2.7) + 'px ' + round(s.shadowSpread * 2.2) + 'px rgba(15, 23, 42, ' + alpha(a * 0.85) + ')',
+      ].join(', ')
+      const g = alpha(s.glowOpacity)
+      const ring = Math.round(g * 157)
+      const inner = Math.round(g * 71)
+      const outer = Math.round(g * 100)
+      const accent = 'var(--dsh-notice-accent, #7aaaff)'
+      const glow = [
+        'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + ring + '%, transparent)',
+        'inset 0 0 ' + round(s.glowBlur * 1.6) + 'px color-mix(in srgb, ' + accent + ' ' + inner + '%, transparent)',
+        round(glowX) + 'px ' + round(glowY) + 'px ' + s.glowBlur + 'px ' + s.glowSpread + 'px color-mix(in srgb, ' + accent + ' ' + outer + '%, transparent)',
+        '0 10px 28px rgba(0, 0, 0, 0.5)',
+      ].join(', ')
+      const glowHover = [
+        'inset 0 0 0 1px color-mix(in srgb, ' + accent + ' ' + (ring + 8) + '%, transparent)',
+        'inset 0 0 ' + round(s.glowBlur * 1.9) + 'px color-mix(in srgb, ' + accent + ' ' + (inner + 4) + '%, transparent)',
+        round(glowX * 1.1) + 'px ' + round(glowY * 1.1) + 'px ' + round(s.glowBlur * 1.2) + 'px ' + round(s.glowSpread * 1.1) + 'px color-mix(in srgb, ' + accent + ' ' + Math.min(100, outer + 6) + '%, transparent)',
+        '0 14px 34px rgba(0, 0, 0, 0.55)',
+      ].join(', ')
+      return {
+        '--dsh-notice-shadow': shadow,
+        '--dsh-notice-shadow-hover': shadowHover,
+        '--dsh-notice-glow': glow,
+        '--dsh-notice-glow-hover': glowHover,
+        '--dsh-notice-card-width': s.cardMaxWidth + 'px',
+        '--dsh-notice-radius': s.radius + 'px',
+        '--dsh-notice-card-padding': s.cardPadding + 'px',
+        '--dsh-notice-gap': s.gap + 'px',
+        '--dsh-notice-layer-padding': s.layerPadding + 'px',
+        '--dsh-notice-blur': s.backdropBlur + 'px',
+        '--dsh-notice-enter': s.enterMs + 'ms',
+        '--dsh-notice-exit': s.exitMs + 'ms',
+        '--dsh-notice-timer-height': s.timerHeight + 'px',
+      }
     }
 
     /**
@@ -187,7 +333,7 @@ window.__ModuleLoader__.load({
   flex-direction: column;
   align-items: flex-start;
   box-sizing: border-box;
-  width: min(360px, calc(100vw - 28px));
+  width: min(var(--dsh-notice-card-width, 360px), calc(100vw - 28px));
   max-height: calc(100vh - 28px);
   /* The clip is the Conversation's left edge, so a card slides in from behind
      the sidebar and leaves behind it again instead of painting over it. */
@@ -200,9 +346,9 @@ window.__ModuleLoader__.load({
      max-content width and push the card past the 344px stack. */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
-  width: min(360px, 100%);
-  margin-bottom: 10px;
-  transition: grid-template-rows 220ms ease, margin-bottom 220ms ease;
+  width: min(var(--dsh-notice-card-width, 360px), 100%);
+  margin-bottom: var(--dsh-notice-gap, 10px);
+  transition: grid-template-rows var(--dsh-notice-exit, 220ms) ease, margin-bottom var(--dsh-notice-exit, 220ms) ease;
 }
 .dsh-notice-slot:last-child {
   margin-bottom: 0;
@@ -226,16 +372,15 @@ window.__ModuleLoader__.load({
   --dsh-notice-error: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, #ffffff);
   pointer-events: auto;
   outline: none;
+  padding: var(--dsh-notice-card-padding, 10px);
+  border-radius: var(--dsh-notice-radius, 14px);
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.14));
   background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff));
-  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter, none);
-  backdrop-filter: var(--dsw-menu-backdrop-filter, none);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.10),
-    0 8px 20px rgba(15, 23, 42, 0.14),
-    0 22px 48px rgba(15, 23, 42, 0.10);
+  -webkit-backdrop-filter: blur(var(--dsh-notice-blur, 40px)) saturate(150%);
+  backdrop-filter: blur(var(--dsh-notice-blur, 40px)) saturate(150%);
+  box-shadow: var(--dsh-notice-shadow, 0 1px 2px rgba(15, 23, 42, 0.10), 0 8px 20px rgba(15, 23, 42, 0.14), 0 22px 48px rgba(15, 23, 42, 0.10));
   transition: box-shadow 140ms ease, background 140ms ease;
-  animation: dsh-notice-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: dsh-notice-enter var(--dsh-notice-enter, 240ms) cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes dsh-notice-enter {
   from {
@@ -249,11 +394,7 @@ window.__ModuleLoader__.load({
 }
 /* Dark keeps the host state colours unchanged; only the light palette softens. */
 body[data-ds-dark-theme] .dsh-notice-card {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 22%, transparent),
-    inset 0 0 22px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 10%, transparent),
-    0 0 14px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 14%, transparent),
-    0 10px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--dsh-notice-glow, 0 10px 28px rgba(0, 0, 0, 0.5));
   --dsh-notice-info: var(--dsw-alias-state-business-primary);
   --dsh-notice-success: var(--dsw-alias-state-success-primary);
   --dsh-notice-warn: var(--dsw-alias-state-warn-primary);
@@ -261,17 +402,10 @@ body[data-ds-dark-theme] .dsh-notice-card {
 }
 .dsh-notice-card:hover {
   background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 3.5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
-  box-shadow:
-    0 2px 4px rgba(15, 23, 42, 0.12),
-    0 12px 28px rgba(15, 23, 42, 0.18),
-    0 30px 64px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--dsh-notice-shadow-hover, 0 2px 4px rgba(15, 23, 42, 0.12), 0 12px 28px rgba(15, 23, 42, 0.18), 0 30px 64px rgba(15, 23, 42, 0.12));
 }
 body[data-ds-dark-theme] .dsh-notice-card:hover {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 30%, transparent),
-    inset 0 0 28px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 14%, transparent),
-    0 0 22px color-mix(in srgb, var(--dsh-notice-accent, #7aaaff) 20%, transparent),
-    0 14px 34px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--dsh-notice-glow-hover, 0 14px 34px rgba(0, 0, 0, 0.55));
 }
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
@@ -279,8 +413,8 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
 }
 .dsh-notice-timer {
   position: relative;
-  height: 2px;
-  margin: 0 -12px -10px;
+  height: var(--dsh-notice-timer-height, 2px);
+  margin: 0 calc(-1 * var(--dsh-notice-card-padding, 10px)) calc(-1 * var(--dsh-notice-card-padding, 10px));
   background: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   overflow: hidden;
 }
@@ -343,6 +477,9 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
   border-color: transparent;
 }
 .dsh-notice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -350,6 +487,14 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
   padding: 3px 11px;
   border-radius: 8px;
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, filter 120ms ease, transform 80ms ease;
+}
+.dsh-notice-button:active {
+  transform: translateY(1px) scale(0.99);
+}
+.dsh-notice-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
+  outline-offset: 2px;
 }
 .dsh-notice-button[aria-disabled="true"] {
   cursor: default;
@@ -357,29 +502,46 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
 }
 .dsh-notice-button-secondary {
   border: 1px solid var(--dsw-alias-border-l2);
-  background: transparent;
+  background: color-mix(in srgb, var(--dsh-notice-accent, #2f7fd1) 7%, transparent);
   color: var(--dsw-alias-label-primary);
 }
 .dsh-notice-button-secondary:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  background: color-mix(in srgb, var(--dsh-notice-accent, #2f7fd1) 13%, transparent);
+  border-color: color-mix(in srgb, var(--dsh-notice-accent, #2f7fd1) 35%, var(--dsw-alias-border-l2));
 }
 .dsh-notice-button-primary {
-  border: 1px solid var(--dsw-alias-state-business-primary, #2f7fd1);
-  background: var(--dsw-alias-state-business-primary, #2f7fd1);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f7fd1) 85%, #000000);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f7fd1) 90%, #ffffff), var(--dsw-alias-state-business-primary, #2f7fd1));
   color: var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.dsh-notice-button-primary:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .dsh-notice-button-accent {
-  border: 1px solid color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 55%, transparent);
-  background: color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 45%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 18%, transparent), color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 10%, transparent));
   color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .dsh-notice-button-accent:hover {
-  background: color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 20%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 24%, transparent), color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 14%, transparent));
 }
 .dsh-notice-button-danger {
-  border: 1px solid var(--dsw-alias-state-error-primary, #d24b4b);
-  background: var(--dsw-alias-state-error-primary, #d24b4b);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #d24b4b) 85%, #000000);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-error-primary, #d24b4b) 88%, #ffffff), var(--dsw-alias-state-error-primary, #d24b4b));
   color: var(--dsw-static-neutral-00, #ffffff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.dsh-notice-chip {
+  transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+.dsh-notice-chip:hover {
+  filter: brightness(1.03);
+}
+.dsh-notice-chip:active {
+  transform: translateY(1px) scale(0.99);
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-notice-card { animation: none !important; }
@@ -574,8 +736,6 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         flexDirection: 'column',
         gap: 7,
         boxSizing: 'border-box',
-        padding: '10px 12px 10px',
-        borderRadius: 14,
         color: 'var(--dsw-alias-label-primary, #1f1f1f)',
         // The surface, border and elevation come from the theme (see CSS):
         // `--dsw-alias-bg-overlay` is an overlay scrim, not a surface, and is a
@@ -583,7 +743,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         '--dsh-notice-accent': accent,
         transform: card.leaving ? 'translateX(-120%)' : `translateX(${String(offset)}px)`,
         opacity: card.leaving ? 0 : 1,
-        transition: dragging ? 'none' : 'transform 200ms ease, opacity 200ms ease',
+        transition: dragging ? 'none' : 'transform var(--dsh-notice-exit, 200ms) ease, opacity var(--dsh-notice-exit, 200ms) ease',
         cursor: card.replyOpen ? 'default' : dragging ? 'grabbing' : 'pointer',
         userSelect: card.replyOpen ? 'text' : 'none',
         touchAction: 'pan-y',
@@ -706,6 +866,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
                     return h('button', {
                       key: option.id,
                       type: 'button',
+                      className: 'dsh-notice-chip',
                       'aria-pressed': picked,
                       onClick: (event) => {
                         event.stopPropagation()
@@ -907,6 +1068,178 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       )
     }
 
+    /** One slider + number pair used by the settings page. */
+    function SettingRow({ label, value, min, max, step, onChange }) {
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 } },
+          h('span', { style: { color: 'var(--dsw-alias-label-primary)' } }, label),
+          h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, String(value)),
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('input', {
+            type: 'range', min, max, step, value,
+            onChange: (event) => onChange(Number(event.target.value)),
+            style: { flex: 1, accentColor: 'var(--dsw-alias-state-business-primary)' },
+            'aria-label': label,
+          }),
+          h('input', {
+            type: 'number', min, max, step, value,
+            onChange: (event) => {
+              const next = Number(event.target.value)
+              if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
+            },
+            style: {
+              width: 62, boxSizing: 'border-box', padding: '2px 6px', borderRadius: 6,
+              border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 12,
+            },
+            'aria-label': label,
+          }),
+        ),
+      )
+    }
+
+    /** One titled card on the settings page. */
+    function SettingGroup({ title, children }) {
+      return h('section', {
+        style: {
+          display: 'flex', flexDirection: 'column', gap: 10, padding: 12, borderRadius: 12,
+          border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)',
+        },
+      },
+      h('h3', { style: { margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, title),
+      children)
+    }
+
+    /** Settings → Notice cards: live preview plus every tunable. */
+    function SettingsSection({ t }) {
+      const [draft, setDraft] = useState(null)
+      const [status, setStatus] = useState('idle')
+      const [error, setError] = useState('')
+      const draftRef = useRef(null)
+      const timer = useRef(null)
+
+      useEffect(() => {
+        let alive = true
+        fetch(SETTINGS_PATH, { cache: 'no-store', credentials: 'include' })
+          .then((response) => response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status)))
+          .then((payload) => {
+            if (!alive) return
+            const next = settingsOf(payload?.settings)
+            draftRef.current = next
+            setDraft(next)
+          })
+          .catch((cause) => {
+            if (alive) setError(t('settings.loadFailed') + ': ' + (cause instanceof Error ? cause.message : String(cause)))
+          })
+        return () => {
+          alive = false
+          if (timer.current !== null) clearTimeout(timer.current)
+        }
+      }, [t])
+
+      const post = (next) => {
+        setStatus('saving')
+        fetch(SETTINGS_PATH, {
+          method: 'POST', cache: 'no-store', credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(next),
+        }).then(async (response) => {
+          const payload = await response.json().catch(() => undefined)
+          if (!response.ok || payload?.ok !== true) throw new Error(payload?.error ?? 'HTTP ' + response.status)
+          const saved = settingsOf(payload.settings)
+          draftRef.current = saved
+          setDraft(saved)
+          setStatus('saved')
+          setError('')
+          setTimeout(() => setStatus((current) => current === 'saved' ? 'idle' : current), 1400)
+        }).catch((cause) => {
+          setStatus('idle')
+          setError(t('settings.saveFailed') + ': ' + (cause instanceof Error ? cause.message : String(cause)))
+        })
+      }
+
+      const schedule = () => {
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = setTimeout(() => post(draftRef.current), 250)
+      }
+
+      const update = (key, value) => {
+        const next = { ...(draftRef.current ?? SETTINGS_DEFAULTS), [key]: value }
+        draftRef.current = next
+        setDraft(next)
+        schedule()
+      }
+
+      const reset = () => {
+        draftRef.current = { ...SETTINGS_DEFAULTS }
+        setDraft({ ...SETTINGS_DEFAULTS })
+        post({ ...SETTINGS_DEFAULTS })
+      }
+
+      if (draft === null) {
+        return h('div', { style: { padding: 12, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+          error === '' ? t('settings.loading') : error)
+      }
+
+      const vars = settingsVars(draft)
+      const row = (key, min, max, step) => h(SettingRow, {
+        key,
+        label: t('settings.' + key),
+        value: draft[key],
+        min, max, step,
+        onChange: (value) => update(key, value),
+      })
+      const preview = (dark) => h('div', {
+        style: {
+          width: 240, padding: '10px 12px', borderRadius: vars['--dsh-notice-radius'],
+          background: dark ? '#17181c' : '#ffffff',
+          color: dark ? '#f5f5f5' : '#1f1f1f',
+          border: '1px solid ' + (dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'),
+          boxShadow: dark ? vars['--dsh-notice-glow'] : vars['--dsh-notice-shadow'],
+          '--dsh-notice-accent': 'var(--dsw-alias-state-business-primary)',
+        },
+      },
+      h('div', { style: { fontSize: 13, fontWeight: 600 } }, t('settings.preview')),
+      h('div', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, dark ? t('settings.previewDark') : t('settings.previewLight')))
+
+      const resetStyle = {
+        font: 'inherit', fontSize: 12, padding: '3px 10px', borderRadius: 8, cursor: 'pointer',
+        border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+      }
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 } },
+          h('div', { style: { fontSize: 13, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.intro')),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flex: 'none' } },
+            status === 'idle' ? null : h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+              status === 'saving' ? t('settings.saving') : t('settings.saved')),
+            h('button', { type: 'button', onClick: reset, style: resetStyle }, t('settings.reset')),
+          ),
+        ),
+        error === '' ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, error),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 } },
+          h(SettingGroup, { title: t('settings.shadow') },
+            row('shadowAngle', 0, 360, 1), row('shadowDistance', 0, 64, 1),
+            row('shadowSpread', -24, 24, 1), row('shadowBlur', 0, 100, 1),
+            row('shadowOpacity', 0, 1, 0.01)),
+          h(SettingGroup, { title: t('settings.glow') },
+            row('glowAngle', 0, 360, 1), row('glowDistance', 0, 64, 1),
+            row('glowSpread', -24, 24, 1), row('glowBlur', 0, 100, 1),
+            row('glowOpacity', 0, 1, 0.01)),
+          h(SettingGroup, { title: t('settings.layout') },
+            row('cardMaxWidth', 220, 600, 1), row('radius', 0, 32, 1),
+            row('cardPadding', 4, 24, 1), row('gap', 0, 32, 1),
+            row('layerPadding', 0, 40, 1), row('backdropBlur', 0, 80, 1),
+            row('enterMs', 0, 1200, 10), row('exitMs', 0, 1200, 10),
+            row('timerHeight', 1, 8, 1)),
+        ),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' } },
+          preview(false), preview(true)),
+      )
+    }
+
     /**
      * The overlay entry: keeps the notice list in sync and owns user actions.
      *
@@ -915,6 +1248,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
      */
     function NoticeLayer({ t, openSession }) {
       const [cards, setCards] = useState([])
+      const [settings, setSettings] = useState(null)
       /**
        * The Conversation content rectangle. The cards belong inside the chat
        * column, not at the window's top-left, so the layer is anchored to the
@@ -985,6 +1319,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       const lastOpenSeq = useRef(0)
       const apply = useCallback((payload) => {
         const list = Array.isArray(payload?.notices) ? payload.notices : []
+        if (payload?.settings !== null && typeof payload?.settings === 'object') setSettings(payload.settings)
         // `operation_notice` can ask the page to jump; ignore a stale request
         // so a page opened long afterwards does not navigate on its own.
         const request = payload?.openRequest
@@ -1141,15 +1476,16 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           }))
       }, [post, retire, update])
 
-      const layerStyle = anchor === null
-        ? undefined
-        : {
-            top: Math.round(anchor.top),
-            left: Math.round(anchor.left),
-            width: Math.round(anchor.width),
-            height: Math.round(anchor.height),
-            padding: 14,
-          }
+      const layerStyle = {
+        ...settingsVars(settings),
+        padding: 'var(--dsh-notice-layer-padding, 14px)',
+        ...(anchor === null ? {} : {
+          top: Math.round(anchor.top),
+          left: Math.round(anchor.left),
+          width: Math.round(anchor.width),
+          height: Math.round(anchor.height),
+        }),
+      }
 
       return h(
         React.Fragment,
@@ -1206,6 +1542,14 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         ctx.slots.inject('shell.overlay', () => ctx.slots.register(
           { name: 'shell.overlay', id: 'notice', order: 910 },
           () => h(NoticeLayer, { t, openSession }),
+        ))
+        ctx.slots.inject('settings.section', () => ctx.slots.register(
+          { name: 'settings.section', id: 'notice-cards', order: 30, label: () => t('settings.section') },
+          () => h(SettingsSection, { t }),
+        ))
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register(
+          { name: 'settings.section.icon', id: 'notice-cards', order: 30, label: () => t('settings.section') },
+          () => h(BellGlyph, { color: 'currentColor' }),
         ))
       },
     }

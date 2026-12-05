@@ -51,6 +51,7 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
   longer lists it.
 - `operation_notice` asks for approval; when the decision is not `allowed-once`
   the result says so and the notice remains.
+- **Settings → Notice cards** opens the appearance page: moving a slider updates open cards immediately and the value survives a restart; **Restore defaults** resets it.
 - Turn the plugin off: the `notice` tool disappears and no card is drawn.
 
 ## Plugin API

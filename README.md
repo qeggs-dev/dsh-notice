@@ -57,6 +57,15 @@ card slides left behind that edge while its slot collapses in 220 ms, so every
 card below moves up instead of jumping. Both respect
 `prefers-reduced-motion`.
 
+## Settings
+
+**Settings → Notice cards** tunes the card without editing code:
+
+- **Light shadow** and **Dark glow** — direction (degrees), distance, spread, size (blur) and opacity; a live preview shows both palettes.
+- **Layout & motion** — max width, corner radius, card padding, stack gap, layer padding, backdrop blur, enter/exit duration and countdown bar height.
+
+Changes apply live to every open page (the Host broadcasts the saved values over the same SSE stream) and persist in `$DSH_HOME/plugin-data/dsh-notice.json`. **Restore defaults** resets every value.
+
 Recorded context is a plugin-sourced user message (`cordis-host-runner`) in the
 originating Session:
 

@@ -22,6 +22,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 export const name = 'notice'
 export const inject = ['tools', 'webServer', 'sessionController', 'agents']
@@ -31,6 +34,7 @@ const BASE = '/dsh-notice'
 const STATE_PATH = `${BASE}/state`
 const ACTION_PATH = `${BASE}/action`
 const EVENTS_PATH = `${BASE}/events`
+const SETTINGS_PATH = `${BASE}/settings`
 
 /** Most unresolved notices kept at once; the oldest is dropped beyond this. */
 const MAX_NOTICES = 12
@@ -57,6 +61,102 @@ const MAX_REQUEST_BYTES = 65536
 const TONES = new Set(['INFO', 'SUCCESS', 'WARN', 'ERROR'])
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const ACTIONS = new Set(['open', 'dismiss', 'reply', 'action', 'answer'])
+
+/** Card appearance defaults; the Settings page overrides them per Host. */
+const SETTINGS_DEFAULTS = Object.freeze({
+  shadowAngle: 90,
+  shadowDistance: 8,
+  shadowSpread: 0,
+  shadowBlur: 20,
+  shadowOpacity: 0.14,
+  glowAngle: 0,
+  glowDistance: 0,
+  glowSpread: 0,
+  glowBlur: 14,
+  glowOpacity: 0.14,
+  cardMaxWidth: 360,
+  radius: 14,
+  cardPadding: 10,
+  gap: 10,
+  layerPadding: 14,
+  backdropBlur: 40,
+  enterMs: 240,
+  exitMs: 220,
+  timerHeight: 2,
+})
+
+/** Accepted range of every tunable. */
+const SETTINGS_SPEC = Object.freeze({
+  shadowAngle: { min: 0, max: 360, integer: true },
+  shadowDistance: { min: 0, max: 64, integer: true },
+  shadowSpread: { min: -24, max: 24, integer: true },
+  shadowBlur: { min: 0, max: 100, integer: true },
+  shadowOpacity: { min: 0, max: 1, integer: false },
+  glowAngle: { min: 0, max: 360, integer: true },
+  glowDistance: { min: 0, max: 64, integer: true },
+  glowSpread: { min: -24, max: 24, integer: true },
+  glowBlur: { min: 0, max: 100, integer: true },
+  glowOpacity: { min: 0, max: 1, integer: false },
+  cardMaxWidth: { min: 220, max: 600, integer: true },
+  radius: { min: 0, max: 32, integer: true },
+  cardPadding: { min: 4, max: 24, integer: true },
+  gap: { min: 0, max: 32, integer: true },
+  layerPadding: { min: 0, max: 40, integer: true },
+  backdropBlur: { min: 0, max: 80, integer: true },
+  enterMs: { min: 0, max: 1200, integer: true },
+  exitMs: { min: 0, max: 1200, integer: true },
+  timerHeight: { min: 1, max: 8, integer: true },
+})
+
+/**
+ * Clamp one stored/patched settings object into the accepted ranges.
+ *
+ * @param {unknown} raw - persisted or partial settings.
+ * @returns {object} a complete settings object.
+ */
+function normalizeSettings(raw) {
+  const source = raw !== null && typeof raw === 'object' ? raw : {}
+  const next = {}
+  for (const [key, spec] of Object.entries(SETTINGS_SPEC)) {
+    const candidate = typeof source[key] === 'number' && Number.isFinite(source[key])
+      ? source[key]
+      : SETTINGS_DEFAULTS[key]
+    const clamped = Math.min(spec.max, Math.max(spec.min, candidate))
+    next[key] = spec.integer === true ? Math.round(clamped) : Math.round(clamped * 100) / 100
+  }
+  return next
+}
+
+/** Where the Settings page persists card appearance. */
+function settingsFile() {
+  const home = process.env.DSH_HOME !== undefined && process.env.DSH_HOME !== ''
+    ? process.env.DSH_HOME
+    : join(homedir(), '.dsh')
+  return join(home, 'plugin-data', 'dsh-notice.json')
+}
+
+/** Read the persisted settings, or an empty object. */
+function readPersistedSettings() {
+  try {
+    const parsed = JSON.parse(readFileSync(settingsFile(), 'utf8'))
+    return parsed !== null && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Persist settings atomically, best effort. */
+function persistSettings(next) {
+  try {
+    const file = settingsFile()
+    mkdirSync(dirname(file), { recursive: true })
+    const temporary = file + '.' + String(process.pid) + '.tmp'
+    writeFileSync(temporary, JSON.stringify(next, null, 2) + '\n', 'utf8')
+    renameSync(temporary, file)
+  } catch (error) {
+    console.warn('[notice] cannot persist settings:', error instanceof Error ? error.message : String(error))
+  }
+}
 
 /** One model-facing text block. */
 function textBlock(text) {
@@ -412,10 +512,12 @@ export function apply(ctx) {
   /** Latest Host-side navigation request for the Client, and its sequence. */
   let openRequest = null
   let openSeq = 0
+  /** Card appearance, loaded from disk and edited by the Settings page. */
+  let settings = normalizeSettings(readPersistedSettings())
 
-  /** The payload every page reconciles from: notices plus the last open request. */
+  /** The payload every page reconciles from: notices, navigation, and appearance. */
   function statePayload() {
-    return { notices: listNotices(), openRequest }
+    return { notices: listNotices(), openRequest, settings }
   }
 
   /**
@@ -745,6 +847,41 @@ export function apply(ctx) {
       sendJson(res, 200, statePayload())
     },
   }), 'notice: state')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: SETTINGS_PATH,
+    handler(req, res) {
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204).end()
+        return
+      }
+      if (req.method === 'GET') {
+        lastStateAt = Date.now()
+        sendJson(res, 200, { settings })
+        return
+      }
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'GET, POST' })
+        res.end()
+        return
+      }
+      if (String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+        sendJson(res, 415, { ok: false, error: 'Expected application/json.' })
+        return
+      }
+      void readJson(req).then((payload) => {
+        if (payload === undefined) {
+          sendJson(res, 400, { ok: false, error: 'Malformed JSON body.' })
+          return
+        }
+        settings = normalizeSettings({ ...settings, ...payload })
+        persistSettings(settings)
+        broadcast()
+        sendJson(res, 200, { ok: true, settings })
+      })
+    },
+  }), 'notice: settings')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
