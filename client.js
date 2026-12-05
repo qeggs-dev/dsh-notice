@@ -88,6 +88,10 @@ window.__ModuleLoader__.load({
       'settings.preview': 'Preview',
       'settings.previewLight': 'Light theme shadow',
       'settings.previewDark': 'Dark theme glow',
+      'settings.previewLightStage': 'Light backdrop',
+      'settings.previewDarkStage': 'Dark backdrop',
+      'settings.dial': 'Direction & distance',
+      'settings.dialHint': 'Drag the disc: angle sets the direction, radius the distance.',
     }
     const ZH = {
       defaultTitle: '通知',
@@ -144,6 +148,10 @@ window.__ModuleLoader__.load({
       'settings.preview': '预览',
       'settings.previewLight': '亮色主题阴影',
       'settings.previewDark': '暗色主题发光',
+      'settings.previewLightStage': '浅色背景',
+      'settings.previewDarkStage': '深色背景',
+      'settings.dial': '方向与距离',
+      'settings.dialHint': '拖动圆盘：角度定方向，半径定距离。',
     }
 
     /**
@@ -1176,6 +1184,107 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       children)
     }
 
+    /**
+     * A radial pad: drag the handle to set direction (angle) and distance
+     * (radius) in one gesture.
+     *
+     * @param {{ label: string, angle: number, distance: number, max: number, onChange: (angle: number, distance: number) => void }} props - current values and the writer.
+     * @returns {object} React element.
+     */
+    function DialPad({ label, angle, distance, max, onChange }) {
+      const ref = useRef(null)
+      const [dragging, setDragging] = useState(false)
+      const size = 136
+      const radius = 52
+      const center = size / 2
+      const radians = (angle * Math.PI) / 180
+      const ratio = max === 0 ? 0 : Math.min(1, Math.max(0, distance / max))
+      const handleX = center + Math.cos(radians) * radius * ratio
+      const handleY = center + Math.sin(radians) * radius * ratio
+      const apply = (clientX, clientY) => {
+        const node = ref.current
+        if (node === null) return
+        const rect = node.getBoundingClientRect()
+        const dx = clientX - (rect.left + rect.width / 2)
+        const dy = clientY - (rect.top + rect.height / 2)
+        const length = Math.sqrt(dx * dx + dy * dy)
+        const nextDistance = Math.round((Math.min(length, radius) / radius) * max)
+        const nextAngle = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360)
+        onChange(nextAngle, Math.max(0, Math.min(max, nextDistance)))
+      }
+      const start = (event) => {
+        event.preventDefault()
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        } catch {
+          // Synthetic pointers (tests) have no active capture target.
+        }
+        setDragging(true)
+        apply(event.clientX, event.clientY)
+      }
+      const move = (event) => {
+        if (!dragging) return
+        apply(event.clientX, event.clientY)
+      }
+      const stop = () => setDragging(false)
+      const press = (event) => {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); onChange((angle + 355) % 360, distance) }
+        else if (event.key === 'ArrowRight') { event.preventDefault(); onChange((angle + 5) % 360, distance) }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); onChange(angle, Math.min(max, distance + 1)) }
+        else if (event.key === 'ArrowDown') { event.preventDefault(); onChange(angle, Math.max(0, distance - 1)) }
+      }
+      const grid = 'color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 22%, transparent)'
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-primary)' } }, label),
+        h('div', {
+          ref,
+          role: 'application',
+          tabIndex: 0,
+          'aria-label': label,
+          onPointerDown: start,
+          onPointerMove: move,
+          onPointerUp: stop,
+          onPointerCancel: stop,
+          onKeyDown: press,
+          style: {
+            position: 'relative', width: size, height: size, borderRadius: '50%',
+            cursor: dragging ? 'grabbing' : 'pointer', touchAction: 'none', outline: 'none',
+            background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--dsh-notice-accent, #2f7fd1) 9%, transparent), transparent 70%), var(--dsw-alias-bg-layer-1)',
+            border: '1px solid var(--dsw-alias-border-l2)',
+            boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.08)',
+          },
+        },
+        h('div', { style: { position: 'absolute', inset: 14, borderRadius: '50%', border: '1px dashed ' + grid, pointerEvents: 'none' } }),
+        h('div', { style: { position: 'absolute', left: center, top: 10, bottom: 10, width: 1, background: grid, pointerEvents: 'none' } }),
+        h('div', { style: { position: 'absolute', top: center, left: 10, right: 10, height: 1, background: grid, pointerEvents: 'none' } }),
+        h('div', {
+          style: {
+            position: 'absolute',
+            left: center + Math.cos(radians) * (radius + 8) - 3,
+            top: center + Math.sin(radians) * (radius + 8) - 3,
+            width: 6, height: 6, borderRadius: '50%', pointerEvents: 'none',
+            background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f7fd1) 50%, transparent)',
+          },
+        }),
+        ratio <= 0.02 ? null : h('div', {
+          style: {
+            position: 'absolute', left: center, top: center - 1, width: radius * ratio, height: 2,
+            borderRadius: 2, background: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
+            transformOrigin: '0 50%', transform: 'rotate(' + angle + 'deg)', pointerEvents: 'none',
+          },
+        }),
+        h('div', {
+          style: {
+            position: 'absolute', left: handleX, top: handleY, width: 14, height: 14, marginLeft: -7, marginTop: -7,
+            borderRadius: '50%', background: 'var(--dsw-alias-state-business-primary, #2f7fd1)',
+            border: '2px solid #ffffff', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.3)', pointerEvents: 'none',
+          },
+        })),
+        h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
+          angle + '° · ' + distance + 'px'),
+      )
+    }
+
     /** Settings → Notice cards: live preview plus every tunable. */
     function SettingsSection({ t }) {
       const [draft, setDraft] = useState(null)
@@ -1236,6 +1345,13 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         schedule()
       }
 
+      const updateMany = (patch) => {
+        const next = { ...(draftRef.current ?? SETTINGS_DEFAULTS), ...patch }
+        draftRef.current = next
+        setDraft(next)
+        schedule()
+      }
+
       const reset = () => {
         draftRef.current = { ...SETTINGS_DEFAULTS }
         setDraft({ ...SETTINGS_DEFAULTS })
@@ -1257,8 +1373,16 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       })
       const preview = (dark) => h('div', {
         style: {
-          width: 240, padding: '10px 12px', borderRadius: vars['--dsh-notice-radius'],
-          background: dark ? '#17181c' : '#ffffff',
+          padding: 12, borderRadius: 12,
+          background: dark ? '#151517' : '#f1f2f4',
+          border: '1px solid ' + (dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)'),
+          display: 'flex', flexDirection: 'column', gap: 8,
+        },
+      },
+      h('div', {
+        style: {
+          width: 208, padding: '10px 12px', borderRadius: vars['--dsh-notice-radius'],
+          background: dark ? '#232324' : '#ffffff',
           color: dark ? '#f5f5f5' : '#1f1f1f',
           border: '1px solid ' + (dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'),
           boxShadow: dark ? vars['--dsh-notice-glow'] : vars['--dsh-notice-shadow'],
@@ -1266,7 +1390,9 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         },
       },
       h('div', { style: { fontSize: 13, fontWeight: 600 } }, t('settings.preview')),
-      h('div', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, dark ? t('settings.previewDark') : t('settings.previewLight')))
+      h('div', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, dark ? t('settings.previewDark') : t('settings.previewLight'))),
+      h('div', { style: { fontSize: 10.5, color: dark ? '#8b9198' : '#6b7280' } },
+        dark ? t('settings.previewDarkStage') : t('settings.previewLightStage')))
 
       const resetStyle = {
         font: 'inherit', fontSize: 12, padding: '3px 10px', borderRadius: 8, cursor: 'pointer',
@@ -1303,7 +1429,11 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
               onChange: (value) => update('shadowColor', value),
               onDefault: () => update('shadowColor', ''),
             }),
-            row('shadowAngle', 0, 360, 1), row('shadowDistance', 0, 64, 1),
+            h(DialPad, {
+              label: t('settings.dial'), angle: draft.shadowAngle, distance: draft.shadowDistance, max: 64,
+              onChange: (angle, distance) => updateMany({ shadowAngle: angle, shadowDistance: distance }),
+            }),
+            h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.dialHint')),
             row('shadowSpread', -24, 24, 1), row('shadowBlur', 0, 100, 1),
             row('shadowOpacity', 0, 1, 0.01)),
           h(SettingGroup, { title: t('settings.glow') },
@@ -1313,7 +1443,11 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
               onChange: (value) => update('glowColor', value),
               onDefault: () => update('glowColor', ''),
             }),
-            row('glowAngle', 0, 360, 1), row('glowDistance', 0, 64, 1),
+            h(DialPad, {
+              label: t('settings.dial'), angle: draft.glowAngle, distance: draft.glowDistance, max: 64,
+              onChange: (angle, distance) => updateMany({ glowAngle: angle, glowDistance: distance }),
+            }),
+            h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, t('settings.dialHint')),
             row('glowSpread', -24, 24, 1), row('glowBlur', 0, 100, 1),
             row('glowOpacity', 0, 1, 0.01)),
           h(SettingGroup, { title: t('settings.layout') },
