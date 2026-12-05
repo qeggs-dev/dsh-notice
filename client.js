@@ -187,7 +187,7 @@ window.__ModuleLoader__.load({
   flex-direction: column;
   align-items: flex-start;
   box-sizing: border-box;
-  width: min(356px, calc(100vw - 28px));
+  width: min(360px, calc(100vw - 28px));
   max-height: calc(100vh - 28px);
   /* The clip is the Conversation's left edge, so a card slides in from behind
      the sidebar and leaves behind it again instead of painting over it. */
@@ -196,9 +196,12 @@ window.__ModuleLoader__.load({
 }
 .dsh-notice-slot {
   display: grid;
+  /* One bounded column: an implicit auto track would size to the card's
+     max-content width and push the card past the 344px stack. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
-  width: min(356px, 100%);
-  margin-bottom: 8px;
+  width: min(360px, 100%);
+  margin-bottom: 10px;
   transition: grid-template-rows 220ms ease, margin-bottom 220ms ease;
 }
 .dsh-notice-slot:last-child {
@@ -209,6 +212,7 @@ window.__ModuleLoader__.load({
   margin-bottom: 0;
 }
 .dsh-notice-slot-inner {
+  min-width: 0;
   min-height: 0;
 }
 .dsh-notice-slot.is-leaving > .dsh-notice-slot-inner {
@@ -222,12 +226,11 @@ window.__ModuleLoader__.load({
   --dsh-notice-error: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, #ffffff);
   pointer-events: auto;
   outline: none;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  border-left: 3px solid var(--dsh-notice-accent, var(--dsw-alias-state-business-primary));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.14));
   background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff));
   -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
-  box-shadow: var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16));
+  box-shadow: var(--dsw-elevation-panel, 0 6px 20px rgba(0, 0, 0, 0.12));
   transition: box-shadow 140ms ease, background 140ms ease;
   animation: dsh-notice-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -249,7 +252,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
   --dsh-notice-error: var(--dsw-alias-state-error-primary);
 }
 .dsh-notice-card:hover {
-  background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
+  background: color-mix(in srgb, var(--dsh-notice-accent, transparent) 3.5%, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));
 }
 .dsh-notice-card:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
@@ -258,8 +261,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
 .dsh-notice-timer {
   position: relative;
   height: 2px;
-  margin-top: 4px;
-  border-radius: 1px;
+  margin: 0 -12px -10px;
   background: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   overflow: hidden;
 }
@@ -267,7 +269,6 @@ body[data-ds-dark-theme] .dsh-notice-card {
   position: absolute;
   inset: 0 auto 0 0;
   height: 100%;
-  border-radius: 1px;
   transition: width 250ms linear;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -277,22 +278,24 @@ body[data-ds-dark-theme] .dsh-notice-card {
   flex: none;
   width: 20px;
   height: 20px;
-  margin: 0 -3px 0 0;
+  margin: 0 -2px 0 0;
   padding: 0;
   display: grid;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
+  opacity: 0.6;
 }
 .dsh-notice-icon-button:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
   color: var(--dsw-alias-label-primary);
+  opacity: 1;
 }
 .dsh-notice-icon-button:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
@@ -325,8 +328,8 @@ body[data-ds-dark-theme] .dsh-notice-card {
   font-size: 11.5px;
   font-weight: 600;
   line-height: 18px;
-  padding: 2px 10px;
-  border-radius: 6px;
+  padding: 3px 11px;
+  border-radius: 8px;
   cursor: pointer;
 }
 .dsh-notice-button[aria-disabled="true"] {
@@ -345,6 +348,14 @@ body[data-ds-dark-theme] .dsh-notice-card {
   border: 1px solid var(--dsw-alias-state-business-primary, #2f7fd1);
   background: var(--dsw-alias-state-business-primary, #2f7fd1);
   color: var(--dsw-alias-bg-base, #fff);
+}
+.dsh-notice-button-accent {
+  border: 1px solid color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 55%, transparent);
+  background: color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 14%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-notice-button-accent:hover {
+  background: color-mix(in srgb, var(--dsh-notice-accent, var(--dsw-alias-state-business-primary)) 20%, transparent);
 }
 .dsh-notice-button-danger {
   border: 1px solid var(--dsw-alias-state-error-primary, #d24b4b);
@@ -542,10 +553,10 @@ body[data-ds-dark-theme] .dsh-notice-card {
       const style = {
         display: 'flex',
         flexDirection: 'column',
-        gap: 5,
+        gap: 7,
         boxSizing: 'border-box',
-        padding: '8px 10px 7px',
-        borderRadius: 10,
+        padding: '10px 12px 10px',
+        borderRadius: 14,
         color: 'var(--dsw-alias-label-primary, #1f1f1f)',
         // The surface, border and elevation come from the theme (see CSS):
         // `--dsw-alias-bg-overlay` is an overlay scrim, not a surface, and is a
@@ -568,6 +579,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
           role: 'button',
           tabIndex: 0,
           'aria-label': `${title} — ${t('open')}`,
+          title: t('hint'),
           style,
           onClick,
           onContextMenu,
@@ -579,8 +591,24 @@ body[data-ds-dark-theme] .dsh-notice-card {
         },
         h(
           'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-          h(BellGlyph, { color: accent }),
+          { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
+          h(
+            'span',
+            {
+              'aria-hidden': true,
+              style: {
+                flex: 'none',
+                width: 22,
+                height: 22,
+                borderRadius: 7,
+                display: 'grid',
+                placeItems: 'center',
+                background: `color-mix(in srgb, ${accent} 14%, transparent)`,
+                color: accent,
+              },
+            },
+            h(BellGlyph, { color: accent }),
+          ),
           h(
             'div',
             {
@@ -589,6 +617,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
                 minWidth: 0,
                 fontSize: 13,
                 fontWeight: 600,
+                letterSpacing: '0.01em',
                 lineHeight: '18px',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -686,7 +715,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
                 { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: 1 } },
                 h('button', {
                   type: 'button',
-                  className: 'dsh-notice-button dsh-notice-button-primary',
+                  className: 'dsh-notice-button dsh-notice-button-accent',
                   'aria-disabled': !allAnswered || card.busy ? 'true' : 'false',
                   onClick: (event) => {
                     event.stopPropagation()
@@ -782,41 +811,42 @@ body[data-ds-dark-theme] .dsh-notice-card {
           {
             style: {
               display: 'flex',
-              flexDirection: 'column',
-              gap: 1,
-              paddingTop: 5,
-              borderTop: '1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18))',
+              alignItems: 'center',
+              gap: 5,
+              minWidth: 0,
               fontSize: 10.5,
               lineHeight: 1.4,
               color: 'var(--dsw-alias-label-secondary, #666666)',
             },
           },
+          h('span', { style: { flex: 'none', opacity: 0.75 } }, t('from')),
           h(
-            'div',
-            { style: { display: 'flex', gap: 4, minWidth: 0 } },
-            h('span', { style: { flex: 'none', opacity: 0.8 } }, `${t('from')} `),
-            h(
-              'span',
-              {
-                style: {
-                  minWidth: 0,
-                  fontWeight: 600,
-                  color: 'var(--dsw-alias-label-primary, #1f1f1f)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                },
-                title: sessionTitle,
-              },
-              sessionTitle,
-            ),
-          ),
-          h(
-            'div',
+            'span',
             {
               style: {
+                minWidth: 0,
+                flex: '1 1 auto',
+                fontWeight: 500,
+                color: 'var(--dsw-alias-label-primary, #1f1f1f)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              },
+              title: sessionTitle,
+            },
+            sessionTitle,
+          ),
+          h('span', { style: { flex: 'none', opacity: 0.35 } }, '·'),
+          h(
+            'span',
+            {
+              style: {
+                minWidth: 0,
+                flex: '0 1 auto',
+                maxWidth: '46%',
                 fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace',
                 fontSize: 10,
+                opacity: 0.8,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -825,43 +855,36 @@ body[data-ds-dark-theme] .dsh-notice-card {
             },
             notice.sessionId,
           ),
-          h(
-            'div',
-            { style: { display: 'flex', justifyContent: 'space-between', gap: 6, minWidth: 0 } },
-            h('div', {
-              style: { minWidth: 0, opacity: 0.8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-            }, t('hint')),
-            timed
-              ? h('div', {
-                  style: {
-                    flex: 'none',
-                    fontWeight: 600,
-                    fontVariantNumeric: 'tabular-nums',
-                    color: 'var(--dsw-alias-label-primary, #1f1f1f)',
-                  },
-                  title: t('timeoutProgress'),
-                }, `${String(secondsLeft)}${t('secondsSuffix')}`)
-              : null,
-          ),
           timed
-            ? h(
-                'div',
-                {
-                  className: 'dsh-notice-timer',
-                  role: 'progressbar',
-                  'aria-label': t('timeoutProgress'),
-                  'aria-valuemin': 0,
-                  'aria-valuemax': notice.timeout,
-                  'aria-valuenow': secondsLeft,
-                  'aria-valuetext': `${String(secondsLeft)}${t('secondsSuffix')} / ${String(notice.timeout)}${t('secondsSuffix')}`,
+            ? h('span', {
+                style: {
+                  flex: 'none',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: 'var(--dsw-alias-label-primary, #1f1f1f)',
                 },
-                h('div', {
-                  className: 'dsh-notice-timer-fill',
-                  style: { width: `${String(Math.round(progress * 100))}%`, background: accent },
-                }),
-              )
+                title: t('timeoutProgress'),
+              }, `${String(secondsLeft)}${t('secondsSuffix')}`)
             : null,
         ),
+        timed
+          ? h(
+              'div',
+              {
+                className: 'dsh-notice-timer',
+                role: 'progressbar',
+                'aria-label': t('timeoutProgress'),
+                'aria-valuemin': 0,
+                'aria-valuemax': notice.timeout,
+                'aria-valuenow': secondsLeft,
+                'aria-valuetext': `${String(secondsLeft)}${t('secondsSuffix')} / ${String(notice.timeout)}${t('secondsSuffix')}`,
+              },
+              h('div', {
+                className: 'dsh-notice-timer-fill',
+                style: { width: `${String(Math.round(progress * 100))}%`, background: accent },
+              }),
+            )
+          : null,
       )
     }
 
@@ -883,6 +906,9 @@ body[data-ds-dark-theme] .dsh-notice-card {
       const [anchor, setAnchor] = useState(null)
 
       useLayoutEffect(() => {
+        let observer = null
+        let observed = null
+
         /** Re-read the main Conversation body and publish its rect. */
         const measure = () => {
           // Only the main Conversation counts. A subagent tab in the right
@@ -902,6 +928,13 @@ body[data-ds-dark-theme] .dsh-notice-card {
             setAnchor((previous) => (previous === null ? previous : null))
             return
           }
+          // Follow the user's conversation-width control immediately instead
+          // of waiting for the periodic position fallback below.
+          if (observer !== null && observed !== target) {
+            observer.disconnect()
+            observer.observe(target)
+            observed = target
+          }
           setAnchor((previous) => {
             if (previous !== null
               && Math.abs(previous.left - left) < 0.5
@@ -912,6 +945,9 @@ body[data-ds-dark-theme] .dsh-notice-card {
           })
         }
 
+        if (typeof ResizeObserver === 'function') {
+          observer = new ResizeObserver(() => measure())
+        }
         measure()
         const frame = window.requestAnimationFrame(measure)
         // Sidebar collapse, panel toggles, and window moves are not all resize
@@ -922,6 +958,7 @@ body[data-ds-dark-theme] .dsh-notice-card {
           window.cancelAnimationFrame(frame)
           window.clearInterval(timer)
           window.removeEventListener('resize', measure)
+          if (observer !== null) observer.disconnect()
         }
       }, [])
 

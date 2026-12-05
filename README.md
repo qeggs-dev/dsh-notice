@@ -122,6 +122,8 @@ records nothing in a Session. Invalid options throw synchronously.
   reports both an action and a timeout.
 - Up to 12 unresolved notices are kept in the Host process; older ones fall
   off. Notices are in-memory: restarting DSH clears them.
+- The card is 360 px wide on a wide column and shrinks with the column; a
+  `ResizeObserver` follows the conversation width control immediately.
 - Cards appear on every open page and are removed from all of them once
   resolved. Delivery is event-driven over SSE: the Host pushes the complete
   state on connect and after every change, and `EventSource` reconnects on its
