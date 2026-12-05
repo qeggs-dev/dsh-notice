@@ -164,8 +164,8 @@ records nothing in a Session. Invalid options throw synchronously.
 - The card surface, border and text use the host theme tokens
   (`--dsw-specific-menu` + `--dsw-menu-backdrop-filter`, `--dsw-alias-border-l2`,
   `--dsw-alias-label-*`), so light and dark follow the app. Light gets a layered
-  drop shadow; dark gets an accent-coloured glow (inset ring plus an outer
-  halo). The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
+  drop shadow; dark gets an accent-coloured glow built from the same three
+  offset layers as the shadow. The `INFO` / `SUCCESS` / `WARN` / `ERROR` presets resolve to
   `--dsw-alias-state-*` tokens and follow it too; a HEX accent is exact in both
   themes by design.
 - `timeout` is in seconds, `0` means never, and the maximum is 604800 (7 days).
@@ -190,10 +190,26 @@ records nothing in a Session. Invalid options throw synchronously.
 
 ## Icon
 
-`icon.svg` is an original bell-with-unread-badge drawn for this feature (the
-whale mark in `dsh_plugins/dsh-opener/icon.svg` depicts the DSH brand, not
-notifications). To use the whale instead, replace `icon.svg` — no code change
-is needed.
+`icon.svg` is an original bell-with-unread-badge drawn for this feature. To use
+a different mark, replace `icon.svg` — no code change is needed.
+
+## Development
+
+The plugin is two plain ES modules — there is no bundler and no build step for
+the source. `scripts/build-dist.ps1` (PowerShell 7+) packs the npm tarball and
+the skill bundle into `dist/`:
+
+```powershell
+pwsh ./scripts/build-dist.ps1
+```
+
+Run the unit tests (Node 20+):
+
+```powershell
+npm test
+```
+
+`dist/` is git-ignored; attach the built tarball to a release.
 
 ## Files
 

@@ -2,6 +2,13 @@
   "name": "@local/dsh-notice",
   "version": "1.0.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qeggs-dev/dsh-notice.git"
+  },
+  "homepage": "https://github.com/qeggs-dev/dsh-notice#readme",
+  "bugs": { "url": "https://github.com/qeggs-dev/dsh-notice/issues" },
+  "keywords": ["dsh", "dsh-plugin", "notice", "notifications"],
   "description": "Top-left notice cards: a `notice` tool raises a card that names its Session; click to jump, swipe left to dismiss, right-click to reply, and each reaction is recorded in that Session.",
   "type": "module",
   "exports": {
@@ -12,12 +19,16 @@
   },
   "files": [
     "index.js",
+    "lib/*.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md"
   ],
+  "scripts": {
+    "test": "node --test"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
