@@ -12,7 +12,9 @@ parameter columns scroll.
   survives a restart.
 - The remaining sliders are rounded tracks with decorative ticks: spread,
   size (blur), opacity and an optional colour. The tracks use DSH's neutral
-  grey; the thumb is white in dark mode.
+  grey; the thumb is white in dark mode. Click the number next to a track to
+  type a value directly: Enter commits, Esc reverts, and clicking elsewhere
+  commits.
 - The shadow is black and the glow follows the notice accent unless a colour is
   chosen. The light shadow and the dark glow use the same three-layer
   mechanism; only the colour differs.

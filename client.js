@@ -650,6 +650,36 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
 .dsh-notice-chip:active {
   transform: translateY(1px) scale(0.99);
 }
+/* The number beside a slider: a quiet readout until clicked, then a text field. */
+.dsh-notice-value {
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: text;
+  text-align: right;
+  line-height: 18px;
+}
+.dsh-notice-value:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  border-color: var(--dsw-alias-border-l2);
+}
+.dsh-notice-value:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dsh-notice-value-input {
+  width: 64px;
+  box-sizing: border-box;
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-1);
+}
 @media (prefers-reduced-motion: reduce) {
   .dsh-notice-card { animation: none !important; }
   .dsh-notice-slot { transition: none !important; }
@@ -1298,29 +1328,112 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       }))
     }
 
-    /** One custom track + number pair used by the settings page. */
+    /**
+     * A quiet numeric readout that becomes a text field on click.
+     *
+     * Enter commits, Escape reverts, and blur commits. Values are clamped to
+     * the range and rounded to the step, so typing "0,2" and "0.2" both work.
+     *
+     * @param {{ label: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void }} props - current value, range and writer.
+     * @returns {object} React element.
+     */
+    function EditableNumber({ label, value, min, max, step, onChange }) {
+      const [editing, setEditing] = useState(false)
+      const [draft, setDraft] = useState('')
+      const inputRef = useRef(null)
+      const draftRef = useRef('')
+      const skipBlur = useRef(false)
+      const commit = () => {
+        if (skipBlur.current) {
+          skipBlur.current = false
+          return
+        }
+        const text = draftRef.current.trim().replace(',', '.')
+        const parsed = Number(text)
+        if (text !== '' && Number.isFinite(parsed)) {
+          const clamped = Math.min(max, Math.max(min, parsed))
+          const stepped = Math.round(clamped / step) * step
+          const next = Math.round(stepped * 10000) / 10000
+          if (next !== value) onChange(next)
+        }
+        skipBlur.current = true
+        setEditing(false)
+      }
+      const cancel = () => {
+        skipBlur.current = true
+        setEditing(false)
+      }
+      const commitRef = useRef(commit)
+      commitRef.current = commit
+      const cancelRef = useRef(cancel)
+      cancelRef.current = cancel
+      useEffect(() => {
+        if (!editing) return
+        const node = inputRef.current
+        if (node === null) return
+        node.focus()
+        node.select()
+        // Native listeners: Escape must not close the Settings dialog, and a
+        // blur must commit even when React's delegated focusout is missing.
+        const onKeyDown = (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commitRef.current()
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            cancelRef.current()
+          }
+        }
+        const commitOutside = (event) => {
+          if (event !== undefined && node.contains(event.target)) return
+          commitRef.current()
+        }
+        node.addEventListener('keydown', onKeyDown)
+        node.addEventListener('blur', () => commitOutside())
+        node.addEventListener('focusout', () => commitOutside())
+        document.addEventListener('pointerdown', commitOutside, true)
+        return () => {
+          node.removeEventListener('keydown', onKeyDown)
+          document.removeEventListener('pointerdown', commitOutside, true)
+        }
+      }, [editing])
+      if (!editing) {
+        return h('button', {
+          type: 'button',
+          className: 'dsh-notice-value',
+          'aria-label': label + ': ' + String(value) + '. Click to type a value.',
+          onClick: () => {
+            skipBlur.current = false
+            const text = String(value)
+            draftRef.current = text
+            setDraft(text)
+            setEditing(true)
+          },
+        }, String(value))
+      }
+      return h('input', {
+        ref: inputRef,
+        className: 'dsh-notice-value dsh-notice-value-input',
+        type: 'text',
+        inputMode: 'decimal',
+        value: draft,
+        'aria-label': label,
+        onChange: (event) => {
+          draftRef.current = event.target.value
+          setDraft(event.target.value)
+        },
+      })
+    }
+
+    /** One labelled track; the number next to the label is click-to-type. */
     function SettingRow({ label, value, min, max, step, onChange }) {
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 } },
           h('span', { style: { color: 'var(--dsw-alias-label-primary)' } }, label),
-          h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } }, String(value)),
+          h(EditableNumber, { label, value, min, max, step, onChange }),
         ),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          h(SettingTrack, { label, value, min, max, step, onChange }),
-          h('input', {
-            type: 'number', min, max, step, value,
-            onChange: (event) => {
-              const next = Number(event.target.value)
-              if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
-            },
-            style: {
-              width: 62, boxSizing: 'border-box', padding: '2px 6px', borderRadius: 6,
-              border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-1)',
-              color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 12,
-            },
-            'aria-label': label,
-          }),
-        ),
+        h(SettingTrack, { label, value, min, max, step, onChange }),
       )
     }
 
