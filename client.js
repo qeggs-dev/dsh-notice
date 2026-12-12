@@ -105,6 +105,8 @@ window.__ModuleLoader__.load({
       'settings.previewLightStage': 'Light backdrop',
       'settings.previewDarkStage': 'Dark backdrop',
       'settings.dial': 'Direction & distance',
+      'settings.angle': 'Angle',
+      'settings.distance': 'Distance',
       'settings.dialHint': 'Drag the disc: angle sets the direction, radius the distance. Right-click undoes the last drag.',
     }
     const ZH = {
@@ -165,6 +167,8 @@ window.__ModuleLoader__.load({
       'settings.previewLightStage': '浅色背景',
       'settings.previewDarkStage': '深色背景',
       'settings.dial': '方向与距离',
+      'settings.angle': '角度',
+      'settings.distance': '距离',
       'settings.dialHint': '拖动圆盘：角度定方向，半径定距离；右键撤回上次拖动。',
     }
 
@@ -679,6 +683,15 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
   outline: none;
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-bg-layer-1);
+}
+.dsh-notice-value-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.dsh-notice-value-suffix {
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary);
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-notice-card { animation: none !important; }
@@ -1337,7 +1350,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
      * @param {{ label: string, value: number, min: number, max: number, step: number, onChange: (value: number) => void }} props - current value, range and writer.
      * @returns {object} React element.
      */
-    function EditableNumber({ label, value, min, max, step, onChange }) {
+    function EditableNumber({ label, value, min, max, step, onChange, suffix }) {
       const [editing, setEditing] = useState(false)
       const [draft, setDraft] = useState('')
       const inputRef = useRef(null)
@@ -1390,7 +1403,6 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           commitRef.current()
         }
         node.addEventListener('keydown', onKeyDown)
-        node.addEventListener('blur', () => commitOutside())
         node.addEventListener('focusout', () => commitOutside())
         document.addEventListener('pointerdown', commitOutside, true)
         return () => {
@@ -1402,7 +1414,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         return h('button', {
           type: 'button',
           className: 'dsh-notice-value',
-          'aria-label': label + ': ' + String(value) + '. Click to type a value.',
+          'aria-label': label + ': ' + String(value) + (suffix ?? '') + '. Click to type a value.',
           onClick: () => {
             skipBlur.current = false
             const text = String(value)
@@ -1410,9 +1422,9 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             setDraft(text)
             setEditing(true)
           },
-        }, String(value))
+        }, String(value) + (suffix ?? ''))
       }
-      return h('input', {
+      const field = h('input', {
         ref: inputRef,
         className: 'dsh-notice-value dsh-notice-value-input',
         type: 'text',
@@ -1424,6 +1436,10 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
           setDraft(event.target.value)
         },
       })
+      if (suffix === undefined || suffix === '') return field
+      return h('span', { className: 'dsh-notice-value-wrap' },
+        field,
+        h('span', { className: 'dsh-notice-value-suffix' }, suffix))
     }
 
     /** One labelled track; the number next to the label is click-to-type. */
@@ -1480,7 +1496,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
      * @param {{ label: string, angle: number, distance: number, max: number, onChange: (angle: number, distance: number) => void }} props - current values and the writer.
      * @returns {object} React element.
      */
-    function DialPad({ label, angle, distance, max, onChange, onRelease, onUndo }) {
+    function DialPad({ label, t, angle, distance, max, onChange, onRelease, onUndo }) {
       const ref = useRef(null)
       const [dragging, setDragging] = useState(false)
       const startValue = useRef({ angle, distance })
@@ -1532,6 +1548,16 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
         else if (event.key === 'ArrowRight') { event.preventDefault(); onChange((angle + 5) % 360, distance) }
         else if (event.key === 'ArrowUp') { event.preventDefault(); onChange(angle, Math.min(max, distance + 1)) }
         else if (event.key === 'ArrowDown') { event.preventDefault(); onChange(angle, Math.max(0, distance - 1)) }
+      }
+      const setAngle = (next) => {
+        if (next === angle) return
+        onRelease(angle, distance)
+        onChange(next, distance)
+      }
+      const setDistance = (next) => {
+        if (next === distance) return
+        onRelease(angle, distance)
+        onChange(angle, next)
       }
       const grid = 'color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 22%, transparent)'
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
@@ -1585,8 +1611,10 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
             boxShadow: '0 1px 4px rgba(0, 0, 0, 0.25)', pointerEvents: 'none',
           },
         })),
-        h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
-          angle + '° · ' + distance + 'px'),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+          h(EditableNumber, { label: t('settings.angle'), value: angle, min: 0, max: 360, step: 1, suffix: '°', onChange: setAngle }),
+          h('span', { style: { opacity: 0.6 } }, '·'),
+          h(EditableNumber, { label: t('settings.distance'), value: distance, min: 0, max, step: 1, suffix: 'px', onChange: setDistance })),
       )
     }
 
@@ -1735,7 +1763,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
               onDefault: () => update('shadowColor', ''),
             }),
             h(DialPad, {
-              label: t('settings.dial'), angle: draft.shadowAngle, distance: draft.shadowDistance, max: 64,
+              label: t('settings.dial'), t, angle: draft.shadowAngle, distance: draft.shadowDistance, max: 64,
               onChange: (angle, distance) => updateMany({ shadowAngle: angle, shadowDistance: distance }),
               onRelease: (angle, distance) => updateMany({ shadowAnglePrev: angle, shadowDistancePrev: distance }),
               onUndo: () => updateMany({ shadowAngle: draft.shadowAnglePrev, shadowDistance: draft.shadowDistancePrev }),
@@ -1751,7 +1779,7 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
               onDefault: () => update('glowColor', ''),
             }),
             h(DialPad, {
-              label: t('settings.dial'), angle: draft.glowAngle, distance: draft.glowDistance, max: 64,
+              label: t('settings.dial'), t, angle: draft.glowAngle, distance: draft.glowDistance, max: 64,
               onChange: (angle, distance) => updateMany({ glowAngle: angle, glowDistance: distance }),
               onRelease: (angle, distance) => updateMany({ glowAnglePrev: angle, glowDistancePrev: distance }),
               onUndo: () => updateMany({ glowAngle: draft.glowAnglePrev, glowDistance: draft.glowDistancePrev }),
