@@ -3,8 +3,8 @@
  *
  * One `shell.overlay` entry owns a fixed top-left stack of notice cards:
  *
- * - it subscribes to the Host's notice list (SSE on an http(s) page, a 1.5 s
- *   poll everywhere, so a `dsh-app://app` page still stays in sync),
+ * - it subscribes to the Host's notice list over SSE (with a single snapshot
+ *   fallback when EventSource is unavailable), so every page stays in sync
  * - a click opens the Session that raised the notice and reports `open`,
  * - a leftward pointer drag removes the card and reports `dismiss`,
  * - a right-click turns the card into a small reply box; Enter sends,
@@ -15,6 +15,185 @@
  * Reporting is the whole point: the Host records the reaction in the Session
  * that raised the notice, so the model learns what the user did with it.
  */
+
+/**
+ * Event-driven tracker for the main Conversation rectangle.
+ *
+ * Nothing here is polled. The tracker measures once on start and afterwards
+ * only when something that can move the anchor actually changes:
+ *
+ * - the anchor or one of its ancestors changes size (ResizeObserver), which
+ *   covers sidebar collapse/expand, right-panel toggles, conversation width
+ *   controls and CSS transitions;
+ * - the DOM around the anchor is replaced or a new Conversation body appears
+ *   (MutationObserver), which covers Session switches and panel remounts;
+ * - the window resizes.
+ *
+ * Bursts of events are coalesced into one animation frame. Only the main
+ * Conversation counts: a subagent tab in the right sidebar renders its own
+ * data-conversation-content body and must never move the cards. Published
+ * rectangles are deduplicated so an event that does not move the anchor does
+ * not re-render the layer.
+ *
+ * @param {{ document: Document, window: Window, onChange: (rect: { left: number, top: number, width: number, height: number } | null) => void }} options - browser globals and the rect sink.
+ * @returns {{ dispose: () => void }} teardown for listeners, observers and pending frames.
+ */
+const createNoticeAnchorTracker = (options) => {
+  const { document, window, onChange } = options
+  const HTMLElementCtor = window.HTMLElement
+  const ResizeObserverCtor = window.ResizeObserver
+  const MutationObserverCtor = window.MutationObserver
+  const requestFrame = window.requestAnimationFrame.bind(window)
+  const cancelFrame = window.cancelAnimationFrame.bind(window)
+  const ANCHOR_SELECTOR = '[data-conversation-content]'
+  const MAIN_SLOT_SELECTOR = '[data-slot="main.conversation"]'
+  const EPSILON = 0.5
+
+  let disposed = false
+  let frame = 0
+  let boundTarget = null
+  let observedChain = []
+  let lastRect = null
+  let resizeObserver = null
+  let mutationObserver = null
+
+  const sameRect = (a, b) => a !== null && b !== null
+    && Math.abs(a.left - b.left) < EPSILON
+    && Math.abs(a.top - b.top) < EPSILON
+    && Math.abs(a.width - b.width) < EPSILON
+    && Math.abs(a.height - b.height) < EPSILON
+
+  const publish = (rect) => {
+    if (rect === null) {
+      if (lastRect === null) return
+      lastRect = null
+      onChange(null)
+      return
+    }
+    if (sameRect(lastRect, rect)) return
+    lastRect = rect
+    onChange(rect)
+  }
+
+  /** Only the main Conversation body; sidebar subagent tabs are ignored. */
+  const findTarget = () => {
+    for (const node of document.querySelectorAll(ANCHOR_SELECTOR)) {
+      if (HTMLElementCtor !== undefined && !(node instanceof HTMLElementCtor)) continue
+      if (node.offsetParent !== null && node.closest(MAIN_SLOT_SELECTOR) !== null) return node
+    }
+    return null
+  }
+
+  /** The anchor followed by every ancestor, nearest first. */
+  const chainOf = (target) => {
+    const chain = []
+    let node = target
+    while (node !== null && node !== undefined) {
+      chain.push(node)
+      node = node.parentElement
+    }
+    return chain
+  }
+
+  /** Observe the anchor and every ancestor so any layout change wakes us. */
+  const bind = (target) => {
+    boundTarget = target
+    observedChain = []
+    if (resizeObserver === null) return
+    resizeObserver.disconnect()
+    if (target === null) return
+    observedChain = chainOf(target)
+    for (const node of observedChain) resizeObserver.observe(node)
+  }
+
+  /** True when the anchor was moved under a different ancestor chain. */
+  const chainChanged = (target) => {
+    const chain = chainOf(target)
+    if (chain.length !== observedChain.length) return true
+    return chain.some((node, index) => node !== observedChain[index])
+  }
+
+  const measure = () => {
+    frame = 0
+    if (disposed) return
+    const target = findTarget()
+    if (target !== null) {
+      if (target !== boundTarget || chainChanged(target)) bind(target)
+      const { left, top, width, height } = target.getBoundingClientRect()
+      publish(width > 0 && height > 0 ? { left, top, width, height } : null)
+      return
+    }
+    // Keep observing a hidden-but-still-connected anchor: its ResizeObserver
+    // fires when it is shown again. A removed one is dropped here.
+    if (boundTarget !== null && !boundTarget.isConnected) bind(null)
+    publish(null)
+  }
+
+  /** Coalesce any burst of layout events into one frame. */
+  const schedule = () => {
+    if (disposed || frame !== 0) return
+    frame = requestFrame(() => {
+      frame = 0
+      if (!disposed) measure()
+    })
+  }
+
+  const onResize = () => { schedule() }
+
+  const containsAnchor = (node, target) => {
+    if (node === null || node === undefined || target === null) return false
+    if (node === target) return true
+    return typeof node.contains === 'function' && node.contains(target)
+  }
+
+  const touchesAnchor = (records) => {
+    if (boundTarget !== null && !boundTarget.isConnected) return true
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node === null || node === undefined || node.nodeType !== 1) continue
+        if (typeof node.matches === 'function' && (node.matches(ANCHOR_SELECTOR) || node.matches(MAIN_SLOT_SELECTOR))) return true
+        if (typeof node.querySelector === 'function'
+          && (node.querySelector(ANCHOR_SELECTOR) !== null || node.querySelector(MAIN_SLOT_SELECTOR) !== null)) return true
+      }
+      for (const node of record.removedNodes) {
+        if (containsAnchor(node, boundTarget)) return true
+      }
+    }
+    return false
+  }
+
+  window.addEventListener('resize', onResize)
+  if (typeof ResizeObserverCtor === 'function') {
+    resizeObserver = new ResizeObserverCtor(() => { schedule() })
+  }
+  if (typeof MutationObserverCtor === 'function' && document.body !== null) {
+    mutationObserver = new MutationObserverCtor((records) => {
+      if (!disposed && touchesAnchor(records)) schedule()
+    })
+    mutationObserver.observe(document.body, { childList: true, subtree: true })
+  }
+
+  // First paint gets an exact anchor synchronously; the next frame catches
+  // any layout that settles after mount. After that, only events wake us.
+  measure()
+  schedule()
+
+  return {
+    dispose() {
+      if (disposed) return
+      disposed = true
+      if (frame !== 0) cancelFrame(frame)
+      frame = 0
+      window.removeEventListener('resize', onResize)
+      if (resizeObserver !== null) resizeObserver.disconnect()
+      if (mutationObserver !== null) mutationObserver.disconnect()
+      resizeObserver = null
+      mutationObserver = null
+      boundTarget = null
+      observedChain = []
+    },
+  }
+}
 
 window.__ModuleLoader__.load({
   id: '@local/dsh-notice',
@@ -1817,60 +1996,17 @@ body[data-ds-dark-theme] .dsh-notice-card:hover {
       const [anchor, setAnchor] = useState(null)
 
       useLayoutEffect(() => {
-        let observer = null
-        let observed = null
-
-        /** Re-read the main Conversation body and publish its rect. */
-        const measure = () => {
-          // Only the main Conversation counts. A subagent tab in the right
-          // sidebar renders its own `data-conversation-content` body, which can
-          // be larger than the chat column; picking the largest visible one
-          // moves the cards into that pane instead of the main Session.
-          const target = [...document.querySelectorAll('[data-conversation-content]')]
-            .find((node) => node instanceof HTMLElement
-              && node.offsetParent !== null
-              && node.closest('[data-slot="main.conversation"]') !== null)
-          if (target === undefined) {
-            setAnchor((previous) => (previous === null ? previous : null))
-            return
-          }
-          const { left, top, width, height } = target.getBoundingClientRect()
-          if (width <= 0 || height <= 0) {
-            setAnchor((previous) => (previous === null ? previous : null))
-            return
-          }
-          // Follow the user's conversation-width control immediately instead
-          // of waiting for the periodic position fallback below.
-          if (observer !== null && observed !== target) {
-            observer.disconnect()
-            observer.observe(target)
-            observed = target
-          }
-          setAnchor((previous) => {
-            if (previous !== null
-              && Math.abs(previous.left - left) < 0.5
-              && Math.abs(previous.top - top) < 0.5
-              && Math.abs(previous.width - width) < 0.5
-              && Math.abs(previous.height - height) < 0.5) return previous
-            return { left, top, width, height }
-          })
-        }
-
-        if (typeof ResizeObserver === 'function') {
-          observer = new ResizeObserver(() => measure())
-        }
-        measure()
-        const frame = window.requestAnimationFrame(measure)
-        // Sidebar collapse, panel toggles, and window moves are not all resize
-        // events of this element, so a cheap periodic rect read keeps up.
-        const timer = window.setInterval(measure, 1000)
-        window.addEventListener('resize', measure)
-        return () => {
-          window.cancelAnimationFrame(frame)
-          window.clearInterval(timer)
-          window.removeEventListener('resize', measure)
-          if (observer !== null) observer.disconnect()
-        }
+        // Event-driven: initial measurement plus ResizeObserver on the anchor
+        // and its ancestors, MutationObserver for replaced Conversation bodies,
+        // and window resize. No periodic timer reads layout.
+        const tracker = createNoticeAnchorTracker({
+          document,
+          window,
+          onChange(rect) {
+            setAnchor(rect)
+          },
+        })
+        return () => tracker.dispose()
       }, [])
 
       /** Reconcile the Host's list, keeping per-card UI state for surviving ids. */

@@ -95,8 +95,12 @@ card below moves up instead of jumping. Both respect
   reports both an action and a timeout.
 - Up to 12 unresolved notices are kept in the Host process; older ones fall
   off. Notices are in-memory: restarting DSH clears them.
-- The card is 360 px wide by default and shrinks with the column; a
-  `ResizeObserver` follows the conversation width control immediately.
+- The card is 360 px wide by default and shrinks with the column. Anchoring is
+  event-driven: one initial measurement, then `ResizeObserver` on the anchor and
+  its ancestors, `MutationObserver` for replaced Conversation bodies, and
+  `window` resize — coalesced into one animation frame, with no periodic layout
+  timer. Only the main Conversation's `[data-conversation-content]` counts; a
+  subagent tab in the right sidebar never moves the cards.
 - Cards appear on every open page and are removed from all of them once
   resolved. Delivery is event-driven over SSE: the Host pushes the complete
   state on connect and after every change, and `EventSource` reconnects on its

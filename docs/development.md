@@ -22,8 +22,8 @@ npm test
 |---|---|
 | `index.js` | Host: `notice` tool, notice store, `ctx.notice` service, `/dsh-notice/state`, `/dsh-notice/action`, `/dsh-notice/events`, context injection |
 | `lib/options.js` | Pure validation and settings normalization (unit-tested) |
-| `client.js` | Client: `shell.overlay` card stack, click/drag/reply/buttons/choices interactions |
-| `test/` | `node:test` unit tests for `lib/options.js` |
+| `client.js` | Client: `shell.overlay` card stack, click/drag/reply/buttons/choices interactions, event-driven `createNoticeAnchorTracker` |
+| `test/` | `node:test` unit tests for `lib/options.js` and the anchor tracker |
 | `cordis.patch.yml` | Inserts the `notice` row |
 | `locale/*.json` | Plugin Manager title and description |
 | `icon.svg` | Plugin icon |

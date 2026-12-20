@@ -27,6 +27,11 @@ Ask the agent to call `notice` with `description`, `notice`, and optionally
 - A card appears in the top-left corner of the conversation window immediately
   (SSE push, no polling), sliding in from behind the sidebar, and shows the
   title, body, Session title and Session id.
+- Anchoring is event-driven: the layer starts on the main Conversation body and
+  follows sidebar collapse, right-sidebar toggles, window resize, Session switch
+  and subagent-tab openings without any periodic layout timer. If the main
+  Conversation is hidden it falls back; when it returns the cards re-anchor, and
+  opening a subagent tab never moves them into that tab.
 - Dismissing a card slides it out to the left while the cards below move up.
 - Click the card: the UI switches to the Session that raised it, and that
   Session receives an `open` note.
